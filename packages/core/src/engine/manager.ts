@@ -2,11 +2,12 @@ import { probeSystem, type SystemProbe } from "./probe";
 import { MODEL_CATALOG, findModel, type ModelOption } from "./catalog";
 import { recommendModel, type ModelRecommendation } from "./recommend";
 import { loadEngineConfig, saveEngineConfig, resolveKnobs, type EngineConfig } from "./config";
-import { resolveServerBin, installManaged, type ResolvedServer } from "./install";
+import { resolveServerBin, installManaged, releaseFlavor, type ResolvedServer } from "./install";
 import { modelPath, mmprojPath, isPresent, pullModel, managedModelSize, removeManagedModel } from "./models";
 import { startEngine, readEngineState, type EngineState } from "./supervisor";
 import { detectServer } from "./adopt";
 import { commandExists } from "./probe";
+import { NODE_SANDBOX_HOST, resolveMode } from "../sandbox";
 import { composeOmlxArgs, mlxModelDir, mlxPresent, omlxSupported, pullMlx, removeMlx, folderSize, mlxServeDir, resolveOmlxBin } from "./omlx";
 
 export interface EngineStatus {
@@ -116,12 +117,13 @@ export class EngineManager {
 
   async ensureServer(log: (s: string) => void = () => {}, allowDownload = true): Promise<ResolvedServer> {
     if (this.options.serverBin) return { bin: this.options.serverBin, source: "env" };
-    const installed = await resolveServerBin(this.env);
+    const flavor = releaseFlavor(await this.probe());
+    const installed = await resolveServerBin(this.env, flavor);
     if (installed && !(installed.stale && allowDownload)) return installed;
     if (!allowDownload) {
       throw new Error("no llama-server found and downloading was not allowed; install llama.cpp or set LLAMACPP_HOME");
     }
-    return installManaged(this.env, log);
+    return installManaged(this.env, log, flavor);
   }
 
   async pull(alias: string, log?: (s: string) => void, signal?: AbortSignal): Promise<string> {
@@ -226,7 +228,7 @@ export class EngineManager {
 
   async doctor(fetchImpl: typeof fetch = fetch): Promise<DoctorReport> {
     const probe = await this.probe();
-    const server = await resolveServerBin(this.env);
+    const server = await resolveServerBin(this.env, releaseFlavor(probe));
     const status = await this.status(fetchImpl);
     const runtimeNote = await this.runtimeNote();
     const hfNote = (await commandExists("hf")) || (await commandExists("huggingface-cli"))
@@ -244,6 +246,7 @@ export class EngineManager {
         "The recommended model always ships FIM tokens, because autocomplete reuses the chat model.",
         ...(runtimeNote ? [runtimeNote] : []),
         ...(hfNote ? [hfNote] : []),
+        ...(sandboxNote() ? [sandboxNote()!] : []),
       ],
     };
   }
@@ -253,4 +256,11 @@ function withLib(env: NodeJS.ProcessEnv, libDir?: string): NodeJS.ProcessEnv {
   if (!libDir) return env;
   const prepend = (existing?: string): string => (existing ? `${libDir}:${existing}` : libDir);
   return { ...env, LD_LIBRARY_PATH: prepend(env.LD_LIBRARY_PATH), DYLD_LIBRARY_PATH: prepend(env.DYLD_LIBRARY_PATH) };
+}
+
+// Without bubblewrap, auto mode on Linux and WSL2 leaves agent commands unconfined.
+function sandboxNote(): string | undefined {
+  if (process.platform !== "linux") return undefined;
+  if (resolveMode({ mode: "auto" }, NODE_SANDBOX_HOST) !== "off") return undefined;
+  return "Agent commands run without a sandbox: install bubblewrap (apt install bubblewrap, dnf install bubblewrap).";
 }

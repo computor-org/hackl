@@ -12,6 +12,8 @@ export interface SystemProbe {
   accelerator: Accelerator;
   vramGB?: number;
   gpuName?: string;
+  // Highest CUDA version the NVIDIA driver supports ("CUDA Version" in nvidia-smi).
+  cudaDriverVersion?: number;
 }
 
 const GIB = 1024 ** 3;
@@ -94,7 +96,10 @@ export async function probeSystem(): Promise<SystemProbe> {
   const smi = await run("nvidia-smi", ["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"]);
   if (smi) {
     const parsed = parseNvidiaSmi(smi);
-    if (parsed) return { ...base, accelerator: "cuda", vramGB: parsed.vramGB, gpuName: parsed.name };
+    if (parsed) {
+      const cudaDriverVersion = parseCudaDriverVersion(await run("nvidia-smi", []));
+      return { ...base, accelerator: "cuda", vramGB: parsed.vramGB, gpuName: parsed.name, ...(cudaDriverVersion ? { cudaDriverVersion } : {}) };
+    }
   }
 
   // Apple Silicon: unified memory, Metal.
@@ -108,4 +113,11 @@ export async function probeSystem(): Promise<SystemProbe> {
   }
 
   return base;
+}
+
+// The banner of plain `nvidia-smi` names the driver's CUDA level, e.g. "CUDA
+// Version: 12.8", returned as major + minor / 100 (12.08) so 12.10 > 12.9.
+export function parseCudaDriverVersion(stdout: string | undefined): number | undefined {
+  const match = /CUDA (?:UMD )?Version:\s*(\d+)\.(\d+)/.exec(stdout ?? "");
+  return match ? Number(match[1]) + Number(match[2]) / 100 : undefined;
 }
