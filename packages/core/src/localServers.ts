@@ -41,6 +41,9 @@ export const LOCAL_SERVER_CANDIDATES: LocalServerCandidate[] = [
   { name: "llama.cpp", endpoint: "http://localhost:8080/v1" },
   { name: "llama.cpp (8081)", endpoint: "http://localhost:8081/v1" },
   { name: "LM Studio", endpoint: "http://localhost:1234/v1" },
+  { name: "oMLX", endpoint: "http://localhost:8000/v1" },
+  { name: "Strata", endpoint: "http://localhost:8095/v1" },
+  { name: "Ollama", endpoint: "http://localhost:11434/v1" },
 ];
 
 export async function resolveChatTarget(settings: ChatTargetSettings): Promise<ChatTarget> {
