@@ -187,7 +187,11 @@ async function probeServer(
       const model = firstAvailableModel(await response.text());
       return model ? { endpoint: base, model } : await probeHealth(base, fetchImpl);
     }
-    return { endpoint: base, model: firstModelId(await response.json()) };
+    const payload: unknown = await response.json();
+    const listed = firstModelId(payload);
+    // Only an ambiguous list is worth LM Studio's loaded-state lookup.
+    const loaded = allModelIds(payload).length > 1 ? await loadedLmStudioModel(base, fetchImpl, apiKey) : undefined;
+    return { endpoint: base, model: loaded ?? listed };
   } catch {
     // A configured endpoint that is merely slow must not cost three more timeouts.
     if (timedOut && timeoutMs !== PROBE_TIMEOUT_MS) return { endpoint: base, timedOut: true };
@@ -228,6 +232,34 @@ function firstAvailableModel(text: string): string | undefined {
   return undefined;
 }
 
+// LM Studio lists downloaded but unloaded models and embedding models in
+// /v1/models; its /api/v0/models says which chat model is actually loaded.
+async function loadedLmStudioModel(base: string, fetchImpl: typeof fetch, apiKey?: string): Promise<string | undefined> {
+  const root = trimSlash(base).replace(/\/v1$/, "");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+  try {
+    const response = await fetchImpl(`${root}/api/v0/models`, { signal: controller.signal, ...requestInit(apiKey) });
+    if (!response.ok) return undefined;
+    const payload: unknown = await response.json();
+    if (!isRecord(payload) || !Array.isArray(payload.data)) return undefined;
+    for (const model of payload.data) {
+      if (isRecord(model) && model.state === "loaded" && (model.type === "llm" || model.type === "vlm") && typeof model.id === "string") {
+        return model.id;
+      }
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function isEmbeddingModel(id: string): boolean {
+  return /(^|[-_/.])(text-)?embed(ding)?s?([-_/.]|$)|nomic-embed|bge-|e5-|gte-/i.test(id);
+}
+
 function firstModelId(payload: unknown): string | undefined {
   if (!isRecord(payload)) {
     return undefined;
@@ -241,12 +273,11 @@ function firstModelIdFromList(value: unknown, key: "id" | "model" | "name"): str
   if (!Array.isArray(value)) {
     return undefined;
   }
-  for (const model of value) {
-    if (isRecord(model) && typeof model[key] === "string" && model[key].trim()) {
-      return model[key];
-    }
-  }
-  return undefined;
+  const ids = value
+    .map((model) => (isRecord(model) && typeof model[key] === "string" ? (model[key] as string).trim() : ""))
+    .filter(Boolean);
+  // Embedding models cannot chat; fall back to them only when nothing else is listed.
+  return ids.find((id) => !isEmbeddingModel(id)) ?? ids[0];
 }
 
 function clean(value: string | undefined): string | undefined {
