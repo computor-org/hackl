@@ -64,6 +64,13 @@ export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
   perModel: {},
 };
 
+// Experts on the CPU cost a factor of about six in decode speed (Qwen3 Coder
+// 30B-A3B on 2x RTX 5060 Ti: 25 vs 145 tok/s), so they move there only when the
+// weights plus room for KV cache and compute buffers exceed the VRAM.
+function fitsInVram(probe: SystemProbe, model: ModelOption | undefined): boolean {
+  return Boolean(model && probe.vramGB && model.approxSizeGB + 3 <= probe.vramGB);
+}
+
 function isMoe(model: ModelOption | undefined): boolean {
   return model?.kind === "moe" || /-a\d+b/.test(model?.alias ?? "");
 }
@@ -78,7 +85,7 @@ export function resolveKnobs(probe: SystemProbe, model: ModelOption | undefined,
     host: cfg.host || "127.0.0.1",
     port: cfg.port || 8080,
     context: 131072,
-    nCpuMoe: !mac && isMoe(model) ? 35 : 0,
+    nCpuMoe: !mac && isMoe(model) && !fitsInVram(probe, model) ? 35 : 0,
     ngl: 99,
     ubatch: mac ? undefined : 1024,
     batch: 2048,
