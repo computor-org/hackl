@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0 pre-release
+
+- Autocomplete works with LM Studio and oMLX. Hackl sends the FIM prompt to `/v1/completions` when a server has no llama.cpp `/infill`.
+- Hackl finds oMLX (port 8000), Strata (8095) and Ollama (11434) without configuration.
+- New models: Qwen4 35B-A3B, whose n-gram table stays on the SSD (IQ4_XS for 24 GB, Q4_K_XL for 32 GB), Qwen3 Coder 30B-A3B and Qwen3.6 35B-A3B. The recommended model always supports autocomplete.
+- `--workflow completion` picks a Coder model for autocomplete and chat about code without agent work.
+- `--runtime omlx` runs MLX models through oMLX on Apple Silicon (`brew install jundot/omlx/omlx`).
+- `hackl models` names the recommended model and missing tools. `hackl models install` selects the installed model, and Hackl starts an installed model instead of downloading the recommended one.
+- llama.cpp b13171. The managed install works again on Linux, where broken library links made llama-server crash or fail to start.
+- Hackl no longer depends on the MCP SDK or `ws`. The MCP client and the WebUI's WebSocket server are its own code.
+
 ## 0.6.0
 
 This is the stable release of everything in 0.5.0, plus two fixes.
