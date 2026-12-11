@@ -26,8 +26,36 @@ test("recommend: a small machine picks a small coder model", () => {
   assert.equal(core.recommendModel({ accelerator: "cpu", totalRamGB: 8 }).primary.alias, "qwen2.5-coder-3b-q4");
 });
 
-test("recommend: a big machine picks Qwen3.8 27B", () => {
-  assert.equal(core.recommendModel({ accelerator: "cuda", totalRamGB: 64, vramGB: 24 }).primary.alias, "qwen3.8-27b-q4");
+test("recommend: a big machine picks Qwen4 35B-A3B at Q4", () => {
+  assert.equal(core.recommendModel({ accelerator: "cuda", totalRamGB: 64, vramGB: 24 }).primary.alias, "qwen4-35b-a3b-q4");
+});
+
+test("recommend: a 24 GB Mac picks Qwen4 at IQ4_XS and a 32 GB Mac the Q4 build", () => {
+  assert.equal(core.recommendModel({ accelerator: "metal", totalRamGB: 24 }).primary.alias, "qwen4-35b-a3b-iq4");
+  assert.equal(core.recommendModel({ accelerator: "metal", totalRamGB: 32 }).primary.alias, "qwen4-35b-a3b-q4");
+});
+
+test("recommend: a larger chat-only model never displaces the largest FIM model", () => {
+  // 20 GB leaves 17 GB: gpt-oss-20b (no infill tokens) fits, but autocomplete needs FIM.
+  const rec = core.recommendModel({ accelerator: "cpu", totalRamGB: 20 });
+  assert.equal(rec.primary.alias, "qwen3.5-9b-q4");
+  assert.ok(core.findModel("gpt-oss-20b").recommendedRamGB <= rec.budgetGB);
+});
+
+test("composeServerArgs: engram models read the n-gram table lazily from mmap", () => {
+  const model = core.findModel("qwen4-35b-a3b-q4");
+  const knobs = core.resolveKnobs({ platform: "darwin", accelerator: "metal", totalRamGB: 32, cpuCount: 10 }, model, core.DEFAULT_ENGINE_CONFIG);
+  const s = core.composeServerArgs("/m/q4.gguf", undefined, model, { ...knobs, noMmap: true }).join(" ");
+  assert.match(s, /--load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU/);
+  assert.doesNotMatch(s, /--load-mode none/);
+});
+
+test("composeServerArgs: noMmap maps to --load-mode none, never the removed --no-mmap", () => {
+  const model = core.findModel("qwen3.5-9b-q4");
+  const knobs = core.resolveKnobs({ platform: "linux", accelerator: "cpu", totalRamGB: 16, cpuCount: 8 }, model, core.DEFAULT_ENGINE_CONFIG);
+  const s = core.composeServerArgs("/m/9b.gguf", undefined, model, { ...knobs, noMmap: true }).join(" ");
+  assert.match(s, /--load-mode none/);
+  assert.doesNotMatch(s, /--no-mmap|--lazy-mode/);
 });
 
 test("resolveKnobs: linux MoE gets CPU-MoE split, q8 KV, loopback, MTP, thread cap", () => {
@@ -105,4 +133,128 @@ test("removeModel deletes only the managed catalog cache and clears its preferen
   assert.equal(fs.existsSync(dir), false);
   assert.equal(fs.readFileSync(outside, "utf8"), "user-owned");
   assert.equal(engine.config().model, undefined);
+});
+
+test("modelPath ignores a split GGUF until every shard is on disk", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hackl-split-"));
+  const env = { ...process.env, LLAMACPP_CACHE_ROOT: root };
+  const model = core.findModel("qwen4-35b-a3b-iq4");
+  const dir = core.modelCacheDir(model, env);
+  fs.mkdirSync(dir, { recursive: true });
+  const first = path.join(dir, "Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf");
+  fs.writeFileSync(first, "");
+  assert.equal(core.modelPath(model, env), undefined);
+  fs.writeFileSync(path.join(dir, "Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf"), "");
+  assert.equal(core.modelPath(model, env), first);
+  fs.rmSync(root, { recursive: true });
+});
+
+test("resolveServerBin prefers the pinned managed build and flags an older one as stale", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "hackl-bin-"));
+  const saved = { HOME: process.env.HOME, PATH: process.env.PATH };
+  process.env.HOME = home;
+  process.env.PATH = "";
+  try {
+    const env = { LLAMACPP_HOME: path.join(home, "none") };
+    const exe = process.platform === "win32" ? "llama-server.exe" : "llama-server";
+    const root = path.join(home, ".cache", "hackl", "llama.cpp");
+    fs.mkdirSync(path.join(root, "b10488"), { recursive: true });
+    fs.writeFileSync(path.join(root, "b10488", exe), "");
+    const old = await core.resolveServerBin(env);
+    assert.equal(old.stale, true);
+    assert.match(old.bin, /b10488/);
+
+    const tag = core.LLAMACPP_RELEASE.tag;
+    fs.mkdirSync(path.join(root, tag), { recursive: true });
+    fs.writeFileSync(path.join(root, tag, exe), "");
+    const pinned = await core.resolveServerBin(env);
+    assert.equal(pinned.stale, undefined);
+    assert.match(pinned.bin, new RegExp(tag));
+
+    assert.deepEqual(core.removeStaleManagedBins(env), [path.join(root, "b10488")]);
+    assert.ok(fs.existsSync(path.join(root, tag, exe)));
+  } finally {
+    process.env.HOME = saved.HOME;
+    process.env.PATH = saved.PATH;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("oMLX runtime: HACKL_RUNTIME overrides config.json and bad values fall back to llama.cpp", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hackl-cfg-"));
+  const env = { XDG_CONFIG_HOME: dir };
+  assert.equal(core.loadEngineConfig({ ...env, HACKL_RUNTIME: "omlx" }).runtime, "omlx");
+  assert.equal(core.loadEngineConfig({ ...env, HACKL_RUNTIME: "vllm" }).runtime, undefined);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("oMLX runtime: recommendation only offers models with an MLX build", () => {
+  const rec = core.recommendModel({ accelerator: "metal", totalRamGB: 32 }, { requireMlx: true });
+  assert.ok(rec.primary.mlx);
+  assert.ok(rec.alternatives.every((m) => m.mlx));
+  assert.equal(core.recommendModel({ accelerator: "metal", totalRamGB: 24 }, { requireMlx: true }).primary.alias, "qwen3.5-9b-q4");
+});
+
+test("oMLX runtime: one model folder per alias, served without the Hugging Face cache", () => {
+  const env = { HACKL_MLX_ROOT: "/m/mlx" };
+  const model = core.findModel("qwen3.5-9b-q4");
+  const knobs = core.resolveKnobs({ platform: "darwin", accelerator: "metal", totalRamGB: 16, cpuCount: 8 }, model, core.DEFAULT_ENGINE_CONFIG);
+  assert.equal(core.mlxModelDir(model, env), path.join("/m/mlx", "qwen3.5-9b-q4", "qwen3.5-9b-q4"));
+  assert.deepEqual(core.composeOmlxArgs(model, knobs, env),
+    ["serve", "--model-dir", path.join("/m/mlx", "qwen3.5-9b-q4"), "--no-hf-cache", "--host", "127.0.0.1", "--port", "8080"]);
+  assert.equal(core.omlxSupported("darwin", "arm64"), true);
+  assert.equal(core.omlxSupported("linux", "x64"), false);
+});
+
+test("samplerArgs: Qwen Coder models get Qwen's coder preset without a reasoning budget", () => {
+  const model = core.findModel("qwen3-coder-30b-a3b-q4");
+  const knobs = core.resolveKnobs({ platform: "darwin", accelerator: "metal", totalRamGB: 32, cpuCount: 10 }, model, core.DEFAULT_ENGINE_CONFIG);
+  const s = core.samplerArgs(model, knobs).join(" ");
+  assert.match(s, /--temp 0\.7 --top-p 0\.8 --top-k 20/);
+  assert.match(s, /--repeat-penalty 1\.05/);
+  assert.doesNotMatch(s, /--reasoning-budget|--reasoning-format/);
+});
+
+test("recommend: the completion workflow makes a Coder model the single model", () => {
+  const mac32 = { accelerator: "metal", totalRamGB: 32 };
+  assert.equal(core.recommendModel(mac32).primary.alias, "qwen4-35b-a3b-q4");
+  assert.equal(core.recommendModel(mac32, { workflow: "completion" }).primary.alias, "qwen3-coder-30b-a3b-q4");
+  assert.equal(core.recommendModel({ accelerator: "metal", totalRamGB: 16 }, { workflow: "completion" }).primary.alias, "qwen2.5-coder-7b-q4");
+  assert.equal(core.recommendModel(mac32, { workflow: "completion", requireMlx: true }).primary.alias, "qwen3-coder-30b-a3b-q4");
+});
+
+test("loadEngineConfig: HACKL_WORKFLOW selects the workflow and ignores unknown values", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hackl-cfg-"));
+  assert.equal(core.loadEngineConfig({ XDG_CONFIG_HOME: dir, HACKL_WORKFLOW: "completion" }).workflow, "completion");
+  assert.equal(core.loadEngineConfig({ XDG_CONFIG_HOME: dir, HACKL_WORKFLOW: "chat" }).workflow, undefined);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("selectModel starts an installed model instead of downloading the recommended one", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hackl-sel-"));
+  const env = { LLAMACPP_CACHE_ROOT: path.join(root, "cache"), XDG_CONFIG_HOME: path.join(root, "cfg") };
+  const manager = new core.EngineManager(env);
+  manager.probe = async () => ({ platform: "darwin", arch: "arm64", accelerator: "metal", totalRamGB: 32, cpuCount: 10 });
+  assert.equal((await manager.selectModel()).alias, "qwen4-35b-a3b-q4");
+  const coder = core.findModel("qwen2.5-coder-7b-q4");
+  fs.mkdirSync(core.modelCacheDir(coder, env), { recursive: true });
+  fs.writeFileSync(path.join(core.modelCacheDir(coder, env), "qwen2.5-coder-7b-instruct-q4_k_m.gguf"), "");
+  assert.equal((await manager.selectModel()).alias, "qwen2.5-coder-7b-q4");
+  assert.equal((await manager.selectModel("qwen3.5-9b-q4")).alias, "qwen3.5-9b-q4");
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("copyReleaseFiles keeps relative library links valid after the download folder is gone", { skip: process.platform === "win32" }, () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hackl-copy-"));
+  const from = path.join(root, ".download", "llama");
+  const to = path.join(root, "b1");
+  fs.mkdirSync(from, { recursive: true });
+  fs.mkdirSync(to);
+  fs.writeFileSync(path.join(from, "libggml.so.1.2.0"), "lib");
+  fs.symlinkSync("libggml.so.1.2.0", path.join(from, "libggml.so.1"));
+  core.copyReleaseFiles(from, to);
+  fs.rmSync(path.join(root, ".download"), { recursive: true });
+  assert.equal(fs.readlinkSync(path.join(to, "libggml.so.1")), "libggml.so.1.2.0");
+  assert.equal(fs.readFileSync(path.join(to, "libggml.so.1"), "utf8"), "lib");
+  fs.rmSync(root, { recursive: true, force: true });
 });

@@ -106,3 +106,14 @@ test("-- stops flag parsing", () => {
   assert.equal(a.mode, "ask");
   assert.equal(a.prompt, "--not-a-flag");
 });
+
+test("--runtime accepts llama.cpp and omlx and rejects anything else", () => {
+  assert.equal(parseArgs(["serve", "--runtime", "omlx"]).runtime, "omlx");
+  assert.equal(parseArgs(["models", "--runtime=llama.cpp"]).runtime, "llama.cpp");
+  assert.throws(() => parseArgs(["serve", "--runtime", "vllm"]), /--runtime must be llama.cpp or omlx/);
+});
+
+test("--workflow accepts agentic and completion and rejects anything else", () => {
+  assert.equal(parseArgs(["models", "--workflow", "completion"]).workflow, "completion");
+  assert.throws(() => parseArgs(["serve", "--workflow", "chat"]), /--workflow must be agentic or completion/);
+});

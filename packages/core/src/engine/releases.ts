@@ -16,27 +16,27 @@ export interface ReleaseTable {
 }
 
 export const LLAMACPP_RELEASE: ReleaseTable = {
-  tag: "b10488",
+  tag: "b13171",
   assets: {
     "macos-arm64": {
-      name: "llama-b10488-bin-macos-arm64.tar.gz",
-      url: "https://github.com/ggml-org/llama.cpp/releases/download/b10488/llama-b10488-bin-macos-arm64.tar.gz",
-      sha256: "ada90bbc4787caac49fbb95ed2487a03fb4bbb456057a31e316878e1a895827a",
+      name: "llama-b13171-bin-macos-arm64.tar.gz",
+      url: "https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-macos-arm64.tar.gz",
+      sha256: "2aabc6be47f7287c30c734c6af2118a765b8e1db17bde84af3a34c134561d84b",
     },
     "macos-x64": {
-      name: "llama-b10488-bin-macos-x64.tar.gz",
-      url: "https://github.com/ggml-org/llama.cpp/releases/download/b10488/llama-b10488-bin-macos-x64.tar.gz",
-      sha256: "80567f47511d5e11872835614b99cd678fa276b05553563e8aab3f2cb6b90abd",
+      name: "llama-b13171-bin-macos-x64.tar.gz",
+      url: "https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-macos-x64.tar.gz",
+      sha256: "bae9cd399cb4d676a85c736edbc7c0ef4e186a5be615efd0b8d17bdaaff04b86",
     },
     "ubuntu-vulkan-x64": {
-      name: "llama-b10488-bin-ubuntu-vulkan-x64.tar.gz",
-      url: "https://github.com/ggml-org/llama.cpp/releases/download/b10488/llama-b10488-bin-ubuntu-vulkan-x64.tar.gz",
-      sha256: "f180b1e34714a978b57af5ba0badffaec442a187bf9ebf224045e3df24aa0684",
+      name: "llama-b13171-bin-ubuntu-vulkan-x64.tar.gz",
+      url: "https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-ubuntu-vulkan-x64.tar.gz",
+      sha256: "40233e459624654c2d05cc4e43df51c3072be4ac255e3d83e69380fe1a2708b0",
     },
     "win-vulkan-x64": {
-      name: "llama-b10488-bin-win-vulkan-x64.zip",
-      url: "https://github.com/ggml-org/llama.cpp/releases/download/b10488/llama-b10488-bin-win-vulkan-x64.zip",
-      sha256: "8de77b0f912ad9c22bcfcb3798a36f2140fb0232df5defa2ea87d7f3e2652183",
+      name: "llama-b13171-bin-win-vulkan-x64.zip",
+      url: "https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-win-vulkan-x64.zip",
+      sha256: "71436f810fce3195ce5f90603184cc14da31f5401c60d1624ef8c723ff74a0cd",
     },
   },
 };

@@ -37,8 +37,16 @@ export interface Knobs {
 // Persisted engine block in ~/.config/hackl/config.json. Overrides only; the
 // hardware defaults are recomputed every launch so the file stays small and
 // adapts when hardware changes.
+export type EngineRuntime = "llama.cpp" | "omlx";
+// "agentic" picks the strongest agent model, "completion" a Coder model for
+// autocomplete and chat about code without agent work.
+export type EngineWorkflow = "agentic" | "completion";
+
 export interface EngineConfig {
   model?: string;
+  // oMLX (MLX on Apple Silicon) is opt-in; llama.cpp stays the portable default.
+  runtime?: EngineRuntime;
+  workflow?: EngineWorkflow;
   host: string;
   port: number;
   mmproj: TriState;
@@ -107,6 +115,16 @@ export function applyEngineSet(cfg: EngineConfig, key: string, value: string): s
   const tri = (v: string): TriState => (v === "on" || v === "off" ? v : "auto");
   switch (key) {
     case "model": cfg.model = value; return `model = ${value}`;
+    case "workflow": {
+      if (value !== "agentic" && value !== "completion") throw new Error(`workflow must be agentic or completion, not ${value}`);
+      cfg.workflow = value;
+      return `workflow = ${value}`;
+    }
+    case "runtime": {
+      if (value !== "llama.cpp" && value !== "omlx") throw new Error(`runtime must be llama.cpp or omlx, not ${value}`);
+      cfg.runtime = value;
+      return `runtime = ${value}`;
+    }
     case "host": {
       const h = value === "loopback" || value === "localhost" ? "127.0.0.1" : value === "any" ? "0.0.0.0" : value;
       cfg.host = h;
@@ -121,7 +139,7 @@ export function applyEngineSet(cfg: EngineConfig, key: string, value: string): s
     case "kv": cfg.overrides.cacheTypeK = value; cfg.overrides.cacheTypeV = value; return `kv = ${value}`;
     case "mtp": cfg.mtp = tri(value); return `mtp = ${cfg.mtp}`;
     case "mmproj": cfg.mmproj = tri(value); return `mmproj = ${cfg.mmproj}`;
-    default: throw new Error(`unknown key: ${key} (model, host, port, ctx, ngl, n-cpu-moe, threads, kv, mtp, mmproj)`);
+    default: throw new Error(`unknown key: ${key} (model, runtime, workflow, host, port, ctx, ngl, n-cpu-moe, threads, kv, mtp, mmproj)`);
   }
 }
 
@@ -136,7 +154,14 @@ function resolveTri(state: TriState, supported: boolean, autoCondition: boolean)
 
 export function loadEngineConfig(env: NodeJS.ProcessEnv = process.env): EngineConfig {
   const full = readJsonFile<{ engine?: Partial<EngineConfig> }>(configPath(env));
-  return { ...DEFAULT_ENGINE_CONFIG, ...(full?.engine ?? {}) };
+  const cfg: EngineConfig = { ...DEFAULT_ENGINE_CONFIG, ...(full?.engine ?? {}) };
+  const runtime = env.HACKL_RUNTIME?.trim();
+  if (runtime === "llama.cpp" || runtime === "omlx") cfg.runtime = runtime;
+  else if (cfg.runtime !== undefined && cfg.runtime !== "llama.cpp" && cfg.runtime !== "omlx") cfg.runtime = undefined;
+  const workflow = env.HACKL_WORKFLOW?.trim();
+  if (workflow === "agentic" || workflow === "completion") cfg.workflow = workflow;
+  else if (cfg.workflow !== undefined && cfg.workflow !== "agentic" && cfg.workflow !== "completion") cfg.workflow = undefined;
+  return cfg;
 }
 
 export function saveEngineConfig(mutate: (cfg: EngineConfig) => void, env: NodeJS.ProcessEnv = process.env): EngineConfig {

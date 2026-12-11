@@ -7,6 +7,8 @@ export interface CliArgs {
   allowRemote: boolean;
   host?: string;
   port?: number;
+  runtime?: "llama.cpp" | "omlx";
+  workflow?: "agentic" | "completion";
   token?: string;
   open: boolean;
   allowYolo: boolean;
@@ -116,6 +118,18 @@ export function parseArgs(argv: string[]): CliArgs {
         break;
       }
       case "--yolo": args.mode = "yolo"; break;
+      case "--workflow": {
+        const value = takeValue();
+        if (value !== "agentic" && value !== "completion") throw new ArgError("--workflow must be agentic or completion");
+        args.workflow = value;
+        break;
+      }
+      case "--runtime": {
+        const value = takeValue();
+        if (value !== "llama.cpp" && value !== "omlx") throw new ArgError("--runtime must be llama.cpp or omlx");
+        args.runtime = value;
+        break;
+      }
       case "--model": args.model = takeValue(); break;
       case "--endpoint": args.endpoint = takeValue(); break;
       case "--api-key": args.apiKey = takeValue(); break;

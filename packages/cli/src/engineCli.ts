@@ -17,10 +17,16 @@ export async function runModelsCommand(removeAlias: string | undefined, installA
         model.alias === recommended ? "recommended" : "",
         model.alias === selected ? "selected" : "",
         model.alias === active?.alias ? "active" : "",
-      ].filter(Boolean).join(", ");
+      ].filter(Boolean);
       const size = model.sizeBytes ? formatBytes(model.sizeBytes) : `~${model.approxSizeGB} GiB`;
-      out(`${model.alias.padEnd(30)} ${size.padStart(10)}  ${flags}`);
+      if (!model.present && model.downloadGB) flags.push(`${model.downloadGB} GiB download, n-gram table stays on SSD`);
+      out(`${model.alias.padEnd(30)} ${size.padStart(10)}  ${flags.join(", ")}`);
     }
+    const report = await engine.doctor();
+    const cfg = engine.config();
+    out("");
+    out(`recommended for ~${report.recommendation.budgetGB} GiB, ${cfg.runtime ?? "llama.cpp"} runtime, ${cfg.workflow ?? "agentic"} workflow: ${recommended}`);
+    for (const note of report.notes) out(`- ${note}`);
     return 0;
   }
 
@@ -28,12 +34,12 @@ export async function runModelsCommand(removeAlias: string | undefined, installA
   const model = engine.listModels().find((entry) => entry.alias === alias);
   if (!model) throw new Error(`unknown model alias: ${alias}`);
   if (installAlias) {
-    if (model.present) {
-      out(`${alias} is already installed`);
-      return 0;
+    if (model.present) out(`${alias} is already installed`);
+    else out(`installed ${alias}: ${await engine.pull(alias, out)}`);
+    if (!engine.config().model) {
+      engine.setConfig((cfg) => { cfg.model = alias; });
+      out(`selected ${alias} for the next start`);
     }
-    const path = await engine.pull(alias, out);
-    out(`installed ${alias}: ${path}`);
     return 0;
   }
   if (!model.present) throw new Error(`${alias} is not installed`);

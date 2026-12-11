@@ -8,14 +8,18 @@ Usage:
   hackl [options]                 interactive REPL (in a terminal)
   hackl review [options] [note]   review staged/commit changes
 
-Local engine (managed llama.cpp, loopback-only):
+Local engine (managed llama.cpp or oMLX, loopback-only):
   hackl serve [model]             foreground engine + Hackl WebUI, downloads nothing
   hackl models                    list recommended and installed models
   hackl models install <model>    download a managed model and its projector
   hackl models remove <model>     remove a managed model (--yes for scripts)
   serve options: --open, --no-open, --host, --port, --token, --allow-yolo
                  --endpoint <url> serves the WebUI against that server and starts no engine
-                 --allow-remote binds llama.cpp to 0.0.0.0 (DANGER)
+                 --allow-remote binds the engine to 0.0.0.0 (DANGER)
+  --runtime llama.cpp|omlx        engine for serve and models; omlx runs MLX models
+                                  on Apple Silicon (brew install jundot/omlx/omlx)
+  --workflow agentic|completion   model choice: agentic (default) or completion,
+                                  a Coder model for autocomplete and code chat
 
 Options:
   --mode ask|edit|work|agent|yolo  tool permissions (default: agent)
