@@ -1,6 +1,6 @@
 import * as http from "node:http";
 import * as crypto from "node:crypto";
-import { WebSocketServer, WebSocket } from "ws";
+import { acceptUpgrade, OPEN, type WebSocketConnection } from "./websocket";
 import { runHacklPrompt, createNodeWorkspaceHost, EngineManager, queryEngineSession } from "@hackl/core";
 import type {
   ChatBackend,
@@ -93,7 +93,7 @@ export async function createHacklServer(options: HacklServerOptions): Promise<Ha
     res.end("hackl server: no UI bundled; connect over the WebSocket");
   });
 
-  const wss = new WebSocketServer({ noServer: true });
+  const clients = new Set<WebSocketConnection>();
 
   httpServer.on("upgrade", (req, socket, head) => {
     const supplied = extractToken(req);
@@ -102,9 +102,11 @@ export async function createHacklServer(options: HacklServerOptions): Promise<Ha
       socket.destroy();
       return;
     }
-    wss.handleUpgrade(req, socket, head, (ws) => {
-      handleConnection(ws, { workspace, options, allowYolo });
-    });
+    const ws = acceptUpgrade(req, socket, head);
+    if (!ws) return;
+    clients.add(ws);
+    ws.on("close", () => clients.delete(ws));
+    handleConnection(ws, { workspace, options, allowYolo });
   });
 
   const port = await listen(httpServer, host, options.port ?? 0);
@@ -117,8 +119,8 @@ export async function createHacklServer(options: HacklServerOptions): Promise<Ha
     port,
     close: () =>
       new Promise<void>((resolve) => {
-        for (const client of wss.clients) client.terminate();
-        wss.close(() => httpServer.close(() => resolve()));
+        for (const client of clients) client.terminate();
+        httpServer.close(() => resolve());
       }),
   };
 }
@@ -143,14 +145,14 @@ interface ConnectionContext {
   allowYolo: boolean;
 }
 
-function handleConnection(ws: WebSocket, ctx: ConnectionContext): void {
+function handleConnection(ws: WebSocketConnection, ctx: ConnectionContext): void {
   const history: ConversationMessage[] = [];
   const approvals = new Map<string, (approved: boolean) => void>();
   let controller: AbortController | undefined;
   let nextApprovalId = 1;
 
   const send = (message: ServerMessage): void => {
-    if (ws.readyState === WebSocket.OPEN) {
+    if (ws.readyState === OPEN) {
       ws.send(JSON.stringify(message));
     }
   };
@@ -255,7 +257,7 @@ function handleConnection(ws: WebSocket, ctx: ConnectionContext): void {
   ws.on("message", (data) => {
     let message: ClientMessage;
     try {
-      message = JSON.parse(data.toString()) as ClientMessage;
+      message = JSON.parse(data) as ClientMessage;
     } catch {
       return;
     }

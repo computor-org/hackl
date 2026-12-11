@@ -99,7 +99,8 @@ npm run package:vsix
 ```
 
 The CLI and the VS Code extension are esbuild bundles with no runtime
-`node_modules`: the MCP SDK is inlined into each artifact.
+`node_modules`. The MCP client and the WebUI's WebSocket server are Hackl's own
+code, so neither artifact carries a third-party Node package.
 
 ## Managed local engine
 

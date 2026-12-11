@@ -1,12 +1,7 @@
 import type { McpServerConfig } from "../types";
 import type { ToolResult } from "../tools";
 import type { DebugLog } from "../debugLog";
-
-// The official @modelcontextprotocol/sdk is ESM-only. We load it via dynamic
-// import() with static specifiers so esbuild bundles it from source into the
-// self-contained CLI/VSIX artifacts (see the "source" export condition). The
-// SDK subpaths are declared ambiently (mcp/sdk.d.ts) as `any` so the
-// CommonJS tsc build does not need to resolve the package's "exports".
+import { McpClient, StdioTransport, StreamableHttpTransport, type McpTransport } from "./client";
 
 export interface McpToolDescriptor {
   // Qualified name surfaced to the model: mcp__<server>__<tool>.
@@ -38,7 +33,7 @@ export interface McpManager {
 
 interface Connection {
   name: string;
-  client: any;
+  client: McpClient | undefined;
   tools: McpToolDescriptor[];
   state: McpServerState;
   error?: string;
@@ -79,14 +74,14 @@ export function createMcpManager(options: { debug?: DebugLog } = {}): McpManager
     }
   }
 
-  async function openClient(name: string, config: McpServerConfig): Promise<any> {
-    const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
-    const client = new Client(
-      { name: "hackl", version: "0.0.67" },
-      { capabilities: {} },
-    );
-    const transport = await createTransport(config);
-    await client.connect(transport);
+  async function openClient(_name: string, config: McpServerConfig): Promise<McpClient> {
+    const client = new McpClient(createTransport(config));
+    try {
+      await client.connect({ name: "hackl", version: "0.0.67" });
+    } catch (error) {
+      await client.close().catch(() => {});
+      throw error;
+    }
     return client;
   }
 
@@ -145,27 +140,12 @@ export function createMcpManager(options: { debug?: DebugLog } = {}): McpManager
   };
 }
 
-async function createTransport(config: McpServerConfig): Promise<any> {
+function createTransport(config: McpServerConfig): McpTransport {
   if (config.type === "local") {
-    const { StdioClientTransport } = await import("@modelcontextprotocol/sdk/client/stdio.js");
     const [command, ...args] = config.command;
-    return new StdioClientTransport({
-      command,
-      args,
-      env: { ...processEnv(), ...(config.environment ?? {}) },
-    });
+    return new StdioTransport(command, args, { ...processEnv(), ...(config.environment ?? {}) });
   }
-  // Remote: prefer Streamable HTTP, fall back to SSE.
-  const requestInit = config.headers ? { headers: config.headers } : undefined;
-  try {
-    const { StreamableHTTPClientTransport } = await import(
-      "@modelcontextprotocol/sdk/client/streamableHttp.js"
-    );
-    return new StreamableHTTPClientTransport(new URL(config.url), { requestInit });
-  } catch {
-    const { SSEClientTransport } = await import("@modelcontextprotocol/sdk/client/sse.js");
-    return new SSEClientTransport(new URL(config.url), { requestInit });
-  }
+  return new StreamableHttpTransport(config.url, config.headers);
 }
 
 // Hackl-owned provider secrets that must never be inherited by a spawned MCP

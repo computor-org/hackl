@@ -1,7 +1,13 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const http = require("node:http");
-const { WebSocket } = require("ws");
+// Node's built-in WebSocket client, with the ws-style .on() the tests use.
+class WebSocket extends globalThis.WebSocket {
+  on(event, listener) {
+    if (event === "message") this.addEventListener("message", (e) => listener(e.data));
+    else this.addEventListener(event, (e) => listener(e.error ?? e));
+  }
+}
 const { createHacklServer } = require("../dist/index.js");
 
 const sessionConfig = { maxToolFileChars: 4000, maxContextTokens: 8192 };

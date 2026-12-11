@@ -6,7 +6,13 @@ const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
-const { WebSocket } = require("ws");
+// Node's built-in WebSocket client, with the ws-style .on() the tests use.
+class WebSocket extends globalThis.WebSocket {
+  on(event, listener) {
+    if (event === "message") this.addEventListener("message", (e) => listener(e.data));
+    else this.addEventListener(event, (e) => listener(e.error ?? e));
+  }
+}
 const { sessionEndpoint } = require("@hackl/core");
 
 const CLI = path.join(__dirname, "..", "dist", "index.js");
