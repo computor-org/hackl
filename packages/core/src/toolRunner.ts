@@ -1,7 +1,9 @@
+import { sandboxCommand, resolveMode, DEFAULT_SANDBOX, NODE_SANDBOX_HOST, type SandboxConfig, type SandboxHost, type SandboxedCommand } from "./sandbox";
+import { APPROVAL_SCOPES, allowForSession, allowedCommandPrefixes, normalizeApproval, persistAllowedCommand, type ApprovalAnswer, type ApprovalScope } from "./commandApprovals";
 import * as path from "node:path";
 import { spawn, ChildProcessWithoutNullStreams } from "node:child_process";
 import * as fs from "node:fs";
-import { classifyCommand, commandLine } from "./commandPolicy";
+import { classifyCommand, commandLine, commandPrefix } from "./commandPolicy";
 import type {
   CreateFileRequest,
   ReadFileRequest,
@@ -23,10 +25,14 @@ export interface WorkspaceToolOptions {
   // Audit sink for yolo commands. Defaults to a line on stderr so the launching
   // terminal always has a record of what ran with no approval.
   auditCommand?: (line: string) => void;
-  requestApproval?: (request: ApprovalPrompt) => Promise<boolean>;
+  requestApproval?: (request: ApprovalPrompt) => Promise<ApprovalAnswer>;
+  // Where "always" approvals are read from and written to (tests override it).
+  approvalsEnv?: NodeJS.ProcessEnv;
   spawnImpl?: typeof spawn;
   signal?: AbortSignal;
   workspace: WorkspaceToolHost;
+  sandbox?: SandboxConfig;
+  sandboxHost?: SandboxHost;
 }
 
 export interface ApprovalPrompt {
@@ -34,6 +40,11 @@ export interface ApprovalPrompt {
   detail: string;
   approveLabel: string;
   denyLabel: string;
+  // For commands: the prefix an approval covers, whether to warn, and which
+  // scopes the frontend may offer.
+  prefix?: string;
+  risky?: boolean;
+  scopes?: ApprovalScope[];
 }
 
 export interface WorkspaceToolHost {
@@ -114,7 +125,14 @@ async function runCommand(
     const result = await spawnCommand(request, root, options);
     return { ...result, gitApproved: noGitApproved };
   }
-  const policy = classifyCommand(request, { workspaceRoot: root, packageScripts: packageScripts(root) });
+  const sandboxed = resolveMode(options.sandbox ?? DEFAULT_SANDBOX, options.sandboxHost ?? NODE_SANDBOX_HOST) !== "off";
+  const env = options.approvalsEnv ?? process.env;
+  const policy = classifyCommand(request, {
+    workspaceRoot: root,
+    packageScripts: packageScripts(root),
+    sandboxed,
+    allowedPrefixes: allowedCommandPrefixes(env),
+  });
   if (policy.decision === "deny") {
     return { ok: false, content: policy.reason };
   }
@@ -123,14 +141,23 @@ async function runCommand(
     return { ok: false, content: gitApproval.content, gitApproved: gitApproval.approved };
   }
   if (policy.decision === "ask") {
-    const approved = await options.requestApproval?.({
-      title: "Run command?",
+    const prefix = commandPrefix(request);
+    const answer = normalizeApproval(await options.requestApproval?.({
+      title: policy.risky ? "Run risky command?" : "Run command?",
       detail: `${commandLine(request)}\n\n${policy.reason}`,
       approveLabel: "Run",
       denyLabel: "Deny",
-    });
-    if (!approved) {
+      prefix,
+      risky: policy.risky,
+      scopes: APPROVAL_SCOPES,
+    }));
+    if (!answer.approved) {
       return { ok: false, content: "Command denied by user.", gitApproved: gitApproval.approved };
+    }
+    if (answer.scope === "session") allowForSession(prefix);
+    if (answer.scope === "always") {
+      allowForSession(prefix);
+      persistAllowedCommand(prefix, env);
     }
   }
   const result = await spawnCommand(request, root, options);
@@ -140,7 +167,14 @@ async function runCommand(
 function spawnCommand(request: RunCommandRequest, cwd: string, options: WorkspaceToolOptions): Promise<ToolResult> {
   return new Promise((resolve) => {
     const spawnCommandImpl = options.spawnImpl ?? spawn;
-    const child = spawnCommandImpl(request.cmd, request.args ?? [], { cwd, shell: options.yolo === true });
+    let wrapped: SandboxedCommand;
+    try {
+      wrapped = sandboxCommand(request.cmd, request.args ?? [], options.yolo === true, cwd, options.sandbox, options.sandboxHost);
+    } catch (error) {
+      resolve({ ok: false, content: error instanceof Error ? error.message : String(error) });
+      return;
+    }
+    const child = spawnCommandImpl(wrapped.command, wrapped.args, { cwd, shell: wrapped.shell });
     let done = false;
     let output = "";
     const timeout = setTimeout(() => finish(false, "Command timed out."), request.timeout_ms ?? 120000);
@@ -149,7 +183,7 @@ function spawnCommand(request: RunCommandRequest, cwd: string, options: Workspac
     child.stdout.on("data", (chunk) => appendOutput("stdout", chunk));
     child.stderr.on("data", (chunk) => appendOutput("stderr", chunk));
     child.on("error", (error) => finish(false, error.message));
-    child.on("close", (code) => finish(code === 0, `exit ${code ?? "unknown"}\n${output}`.trim()));
+    child.on("close", (code) => finish(code === 0, `exit ${code ?? "unknown"} (${wrapped.label})\n${output}`.trim()));
 
     function appendOutput(channel: string, chunk: Buffer): void {
       output += `${channel}: ${chunk.toString()}`;
@@ -178,12 +212,12 @@ async function requireGitApproval(
   if (!root || findGitRoot(root) || alreadyApproved || approvedNoGitRoots.has(root)) {
     return { ok: true, content: "", approved: alreadyApproved };
   }
-  const approved = await options.requestApproval?.({
+  const { approved } = normalizeApproval(await options.requestApproval?.({
     title: "Workspace is not a Git repository",
     detail: "Hackl cannot rely on Git diff/history to review or recover changes in this workspace. Continue?",
     approveLabel: "Continue",
     denyLabel: "Cancel",
-  });
+  }));
   if (approved) {
     approvedNoGitRoots.add(root);
     return { ok: true, content: "", approved: true };

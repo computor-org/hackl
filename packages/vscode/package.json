@@ -411,6 +411,40 @@
         "title": "Hackl: Autocomplete",
         "order": 20,
         "properties": {
+        "hackl.privatePaths": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "application",
+          "markdownDescription": "Folders Hackl never sends to a remote model (Codex, a hosted gateway such as OpenRouter). A workspace under one of them works only with a local model. `~` means your home folder. User settings only."
+        },
+        "hackl.sandbox.mode": {
+          "type": "string",
+          "enum": ["auto", "bwrap", "seatbelt", "wrapper", "off"],
+          "default": "auto",
+          "scope": "application",
+          "markdownDescription": "Isolation for commands the agent runs. `auto` uses bubblewrap on Linux and WSL2 and Seatbelt on macOS: commands read everything but write only to the workspace and temp directories. `wrapper` runs every command through `hackl.sandbox.wrapper`. User settings only; a workspace cannot change it."
+        },
+        "hackl.sandbox.network": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Let sandboxed commands reach the network. When off, only localhost stays reachable on macOS and nothing on Linux."
+        },
+        "hackl.sandbox.wrapper": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "application",
+          "markdownDescription": "Command prefix for `wrapper` mode (also used by `auto` when set). `{cwd}` becomes the workspace path. Examples: `[\"wsl.exe\", \"--cd\", \"{cwd}\", \"-e\"]` for WSL2 from Windows, `[\"incus\", \"exec\", \"ai\", \"--cwd\", \"{cwd}\", \"--\"]` for an Incus container."
+        },
+        "hackl.sandbox.writable": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "application",
+          "markdownDescription": "Further absolute paths sandboxed commands may write to, for example `~/.cache` for build caches."
+        },
         "hackl.autocomplete.enabled": {
           "type": "boolean",
           "default": true,

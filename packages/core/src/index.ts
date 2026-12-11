@@ -26,3 +26,6 @@ export * from "./toolCatalog";
 export * from "./session";
 export * from "./jsonStore";
 export * from "./engine";
+export * from "./sandbox";
+export * from "./commandApprovals";
+export * from "./privacy";

@@ -87,7 +87,7 @@ test("rejects a bad token on the WebSocket upgrade", async () => {
 });
 
 test("runs the approval round-trip for a gated command in agent mode", async () => {
-  const scripts = ['HACKL_TOOL {"name":"run_command","cmd":"echo","args":["hi"]}', "Command finished."];
+  const scripts = ['HACKL_TOOL {"name":"run_command","cmd":"node","args":["--version"]}', "Command finished."];
   await withServer({ backend: stubBackend(scripts) }, async (server) => {
     const ws = connect(server);
     ws.on("open", () => ws.send(JSON.stringify({ type: "prompt", mode: "agent", prompt: "run it" })));

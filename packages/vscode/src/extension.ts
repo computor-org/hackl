@@ -22,7 +22,7 @@ import {
   resolveChatTarget,
 } from "@hackl/core";
 import { shortModelLabel } from "@hackl/core";
-import { PromptMode, createMcpManager, runHacklPrompt } from "@hackl/core";
+import { PromptMode, createMcpManager, normalizeApproval, runHacklPrompt } from "@hackl/core";
 import type { McpManager, HacklConfig as CoreHacklConfig } from "@hackl/core";
 import { createVsCodeWorkspaceHost } from "./workspaceTools";
 import { createDebugLog, disposeDebugLog } from "./debugLog";
@@ -771,7 +771,13 @@ async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
       clientVersion: extensionContext?.extension.packageJSON?.version,
     }),
     workspace: createVsCodeWorkspaceHost(),
-    config: { maxToolFileChars, maxContextTokens },
+    config: {
+      maxToolFileChars,
+      maxContextTokens,
+      sandbox: cfg.sandbox,
+      remoteBackend: useCodex || requiresNonLocalEndpointApproval(target.endpoint),
+      privatePaths: cfg.privatePaths,
+    },
     mcp,
     requestApproval,
     debug,
@@ -902,12 +908,12 @@ async function requireEndpointApproval(
   if (isEndpointTrusted(extensionContext?.globalState, endpoint)) {
     return undefined;
   }
-  const approved = await requestApproval?.({
+  const { approved } = normalizeApproval(await requestApproval?.({
     title: "Trust non-local endpoint?",
     detail: `Hackl is configured to send prompts and selected context to ${endpoint.trim()}. Trust this exact endpoint for future requests?`,
     approveLabel: "Trust endpoint",
     denyLabel: "Cancel",
-  }) ?? false;
+  }));
   if (approved) {
     await trustEndpoint(extensionContext?.globalState, endpoint);
   }

@@ -59,13 +59,58 @@ Modes set how much the agent may do without asking:
 | Ask | read only |
 | Edit | read and exact edits |
 | Work | read, edit, and search |
-| Agent | the above plus structured commands, each approval-gated |
+| Agent | the above plus commands: read-only and sandboxed build and test commands run directly, the rest asks |
 | Yolo | the above with no command policy and no approval: runs any shell command |
 
 Yolo mode (`--yolo` or `--mode yolo` in the CLI, the Yolo entry in the VS Code
 mode menu) removes the safeguards on purpose. It runs whatever command the model
 emits, including pipes and redirects, with no confirmation. Use it only when you
 accept that risk and the workspace is disposable.
+
+### Sandbox
+
+Agent and Yolo commands run in a sandbox by default (`auto`):
+
+| Platform | Mechanism | Commands may |
+| --- | --- | --- |
+| Linux, WSL2 | bubblewrap (`bwrap`) | read everything, write only the workspace and temp directories |
+| macOS | Seatbelt (`sandbox-exec`) | read everything, write only the workspace and temp directories |
+| Windows | `wrapper` when configured, otherwise none | depends on the wrapper |
+
+The network stays reachable unless `network` is `false`. `wrapper` runs every
+command through a configured prefix instead, for example WSL2 from Windows or an
+Incus container:
+
+```json
+{
+  "sandbox": { "mode": "wrapper", "wrapper": ["wsl.exe", "--cd", "{cwd}", "-e"] },
+  "privatePaths": ["~/Nextcloud", "~/Dropbox"],
+  "commands": { "allow": ["git push", "cargo publish"] }
+}
+```
+
+These settings live in `~/.config/hackl/config.json` (CLI, WebUI, desktop) or in
+the VS Code user settings `hackl.sandbox.*` and `hackl.privatePaths`. A
+repository's own `.hackl/config.json` or `.vscode/settings.json` cannot change
+them. `--sandbox off|auto|bwrap|seatbelt|wrapper` overrides the mode for one CLI
+run.
+
+### Command approvals
+
+In Agent mode read-only commands (`ls`, `rg`, `git status`, `git diff`, ...) run
+without asking, and so do build and test commands (`make`, `cargo test`,
+`pytest`, `npm test`, ...) while the sandbox is active. Other commands ask, and
+the answer can cover the command prefix (`git push`, `python`) once, for the
+session, or always. "Always" adds the prefix to `commands.allow` in the user
+config. Risky commands (`rm`, `sudo`, `curl`, `git reset --hard`, package
+installs, paths outside the workspace) ask with a warning. Shell operators
+(`&&`, `|`, `>`) need Yolo mode, because Agent mode starts commands without a
+shell.
+
+### Private folders
+
+A workspace under one of the `privatePaths` works only with a local model. With
+Codex or a hosted endpoint Hackl refuses the turn before anything is sent.
 
 ## Packages
 

@@ -665,10 +665,23 @@
     deny.type = "button";
     approve.textContent = message.approveLabel || "Approve";
     deny.textContent = message.denyLabel || "Deny";
-    approve.addEventListener("click", () => answerApproval(message.id, true, element));
+    approve.addEventListener("click", () => answerApproval(message.id, true, element, "once"));
     deny.addEventListener("click", () => answerApproval(message.id, false, element));
     actions.appendChild(approve);
-    actions.appendChild(deny);
+    // Commands offer wider scopes for their prefix ("git push", "python").
+    if (message.prefix && Array.isArray(message.scopes)) {
+      approve.textContent = "Run once";
+      for (const [scope, text] of [["session", `Allow "${message.prefix}" this session`], ["always", `Always allow "${message.prefix}"`]]) {
+        if (!message.scopes.includes(scope)) continue;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = text;
+        button.addEventListener("click", () => answerApproval(message.id, true, element, scope));
+        actions.appendChild(button);
+      }
+      actions.appendChild(deny);
+    }
+    if (message.risky) element.classList.add("risky");
     body.appendChild(title);
     body.appendChild(detail);
     body.appendChild(actions);
@@ -679,8 +692,8 @@
     scrollThreadToBottom();
   }
 
-  function answerApproval(id, approved, element) {
-    vscode.postMessage({ type: "approvalResponse", approvalId: id, approved });
+  function answerApproval(id, approved, element, scope) {
+    vscode.postMessage({ type: "approvalResponse", approvalId: id, approved, scope });
     element.querySelectorAll("button").forEach((button) => button.disabled = true);
   }
 

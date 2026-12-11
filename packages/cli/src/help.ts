@@ -30,6 +30,9 @@ Options:
   --endpoint <url>             OpenAI-compatible base URL (default: auto-detect)
   --api-key <key>              Bearer token for the endpoint (e.g. OpenRouter).
                                Prefer HACKL_API_KEY to keep it out of shell history.
+  --sandbox auto|bwrap|seatbelt|wrapper|off
+                               isolation for agent commands (default auto:
+                               bubblewrap on Linux/WSL2, Seatbelt on macOS)
   --max-tool-calls <n>         tool-call budget per turn (default: 128)
   --cwd <dir>                  workspace root (default: current directory)
   --staged                     include staged git changes as context

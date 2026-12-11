@@ -83,6 +83,8 @@ test("CodexBackend issues initialize, thread/start, turn/start and streams delta
   const threadStart = frames.find((f) => f.method === "thread/start");
   assert.ok(threadStart, "thread/start sent");
   assert.equal(threadStart.params.model, "gpt-5-codex");
+  assert.equal(threadStart.params.sandbox, "read-only");
+  assert.equal(threadStart.params.approvalPolicy, "never");
   feed(child, { jsonrpc: "2.0", id: threadStart.id, result: { thread: { id: "th_1" } } });
   await new Promise((r) => setImmediate(r));
   frames = drain();
@@ -91,6 +93,11 @@ test("CodexBackend issues initialize, thread/start, turn/start and streams delta
   assert.equal(turnStart.params.threadId, "th_1");
   assert.equal(turnStart.params.input[0].type, "text");
   feed(child, { jsonrpc: "2.0", id: turnStart.id, result: { turn: { id: "tu_1" } } });
+  // A server request mid-turn is declined at once instead of stalling the turn.
+  feed(child, { jsonrpc: "2.0", id: 99, method: "item/commandExecution/requestApproval", params: { threadId: "th_1" } });
+  await new Promise((r) => setImmediate(r));
+  const declined = drain().find((f) => f.id === 99);
+  assert.ok(declined && declined.error, "server request answered with an error");
   feed(child, { jsonrpc: "2.0", method: "item/agentMessage/delta", params: { threadId: "th_1", delta: "Hello" } });
   feed(child, { jsonrpc: "2.0", method: "item/agentMessage/delta", params: { threadId: "th_1", delta: " world" } });
   feed(child, { jsonrpc: "2.0", method: "item/reasoning/textDelta", params: { threadId: "th_1", delta: "thinking" } });
@@ -132,4 +139,20 @@ test("CodexBackend interrupts on abort", async () => {
   await assert.rejects(completionPromise, /Cancelled/);
   const sent = reads(child);
   assert.ok(sent.find((f) => f.method === "turn/interrupt"), "turn/interrupt sent on abort");
+});
+
+test("CodexBackend reports the nested error text and waits for retried errors", async () => {
+  const spawnImpl = fakeSpawn();
+  const backend = createCodexAppServerBackend({ command: "codex", model: "gpt-5-codex", spawnImpl });
+  const completionPromise = backend.complete([{ role: "user", content: "hi" }]);
+  await new Promise((r) => setImmediate(r));
+  const child = spawnImpl.created[0];
+  feed(child, { jsonrpc: "2.0", id: reads(child).find((f) => f.method === "initialize").id, result: {} });
+  await new Promise((r) => setImmediate(r));
+  feed(child, { jsonrpc: "2.0", id: reads(child).find((f) => f.method === "thread/start").id, result: { thread: { id: "th_1" } } });
+  await new Promise((r) => setImmediate(r));
+  feed(child, { jsonrpc: "2.0", id: reads(child).find((f) => f.method === "turn/start").id, result: { turn: { id: "tu_1" } } });
+  feed(child, { jsonrpc: "2.0", method: "error", params: { threadId: "th_1", willRetry: true, error: { message: "stream disconnected" } } });
+  feed(child, { jsonrpc: "2.0", method: "error", params: { threadId: "th_1", willRetry: false, error: { message: "You've hit your usage limit.", codexErrorInfo: "usageLimitExceeded" } } });
+  await assert.rejects(completionPromise, /Codex: You've hit your usage limit\./);
 });

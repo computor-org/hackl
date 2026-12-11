@@ -1,4 +1,4 @@
-import { resolveChatTarget, resolveEffectiveContextTokens, buildBackend } from "@hackl/core";
+import { resolveChatTarget, resolveEffectiveContextTokens, buildBackend, loadPrivatePaths, loadSandboxConfig, requiresNonLocalEndpointApproval } from "@hackl/core";
 import type { ChatBackend, SessionConfig } from "@hackl/core";
 
 export interface ServerAgent {
@@ -47,6 +47,9 @@ export async function createServerAgent(env: NodeJS.ProcessEnv = process.env): P
     sessionConfig: {
       maxToolFileChars: numberFromEnv(env.HACKL_MAX_TOOL_FILE_CHARS) ?? 12000,
       maxContextTokens,
+      sandbox: loadSandboxConfig(env),
+      remoteBackend: requiresNonLocalEndpointApproval(target.endpoint),
+      privatePaths: loadPrivatePaths(env),
     },
   };
 }

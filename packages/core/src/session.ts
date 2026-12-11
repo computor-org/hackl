@@ -1,3 +1,7 @@
+import { privatePathFor, privateWorkspaceRefusal } from "./privacy";
+import { normalizeApproval, type ApprovalAnswer } from "./commandApprovals";
+import type { ApprovalPrompt } from "./toolRunner";
+import type { SandboxConfig } from "./sandbox";
 import type { ChatBackend, ChatMessage } from "./chatClient";
 import type { WorkspaceToolHost } from "./toolRunner";
 import { createWorkspaceToolRunner } from "./toolRunner";
@@ -10,13 +14,10 @@ import type { HacklTarget } from "./types";
 import type { ToolRequest, ToolResult } from "./tools";
 import type { DebugLog } from "./debugLog";
 
-// Approval surfaced to a frontend (terminal y/N, VS Code modal, future HTTP).
-export interface ApprovalRequest {
-  title: string;
-  detail: string;
-  approveLabel: string;
-  denyLabel: string;
-}
+// Approval surfaced to a frontend (terminal prompt, VS Code chat, WebUI). For
+// commands it carries the prefix and the scopes (once, session, always) the
+// frontend may offer; the answer may name the chosen scope.
+export type ApprovalRequest = ApprovalPrompt;
 
 // Serializable turn events. A future HTTP/SSE server forwards these verbatim;
 // the CLI and VS Code extension render them. Keep every field JSON-plain.
@@ -31,6 +32,11 @@ export type SessionEvent =
 export interface SessionConfig {
   maxToolFileChars: number;
   maxContextTokens: number;
+  sandbox?: SandboxConfig;
+  // Set when the backend sends prompts off this machine (Codex, a hosted
+  // gateway); private workspaces are then refused.
+  remoteBackend?: boolean;
+  privatePaths?: readonly string[];
 }
 
 export interface SessionDeps {
@@ -38,7 +44,7 @@ export interface SessionDeps {
   workspace: WorkspaceToolHost;
   config: SessionConfig;
   mcp?: McpManager;
-  requestApproval?: (request: ApprovalRequest) => Promise<boolean>;
+  requestApproval?: (request: ApprovalRequest) => Promise<ApprovalAnswer>;
   debug?: DebugLog;
 }
 
@@ -89,6 +95,12 @@ export async function runHacklPrompt(
   input: PromptInput,
   onEvent: (event: SessionEvent) => void,
 ): Promise<ToolLoopAnswer> {
+  const privatePath = deps.config.remoteBackend ? privatePathFor(deps.workspace.root(), deps.config.privatePaths ?? []) : undefined;
+  if (privatePath) {
+    const message = privateWorkspaceRefusal(deps.workspace.root()!, privatePath);
+    onEvent({ type: "error", message });
+    return { content: message };
+  }
   const permissions = permissionsForMode(input.mode);
   const mcpTools = deps.mcp?.tools() ?? [];
 
@@ -101,6 +113,7 @@ export async function runHacklPrompt(
     requestApproval: deps.requestApproval,
     workspace: deps.workspace,
     signal: input.signal,
+    sandbox: deps.config.sandbox,
   });
   const orientation = await collectWorkspaceOrientation(input, runTool, onEvent);
   const toolRunner = orientation?.ok
@@ -227,12 +240,12 @@ async function approveThenCallMcp(
   args: Record<string, unknown>,
 ): Promise<ToolResult> {
   const detail = `${name}\n\n${summarizeArgs(args)}`;
-  const approved = await deps.requestApproval?.({
+  const { approved } = normalizeApproval(await deps.requestApproval?.({
     title: "Run MCP tool?",
     detail,
     approveLabel: "Run",
     denyLabel: "Deny",
-  });
+  }));
   if (!approved) {
     return { ok: false, content: "MCP tool call denied by user." };
   }

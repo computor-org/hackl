@@ -1,3 +1,4 @@
+import type { SandboxConfig } from "./sandbox";
 // Shared value types used across the Hackl backend and every frontend
 // (VS Code extension, CLI, future GUI/webui). No runtime imports: types only.
 
@@ -143,4 +144,6 @@ export interface HacklConfig {
   codexModel: string;
   autocomplete: AutocompleteConfig;
   mcp: Record<string, McpServerConfig>;
+  sandbox: SandboxConfig;
+  privatePaths: string[];
 }

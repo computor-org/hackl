@@ -82,8 +82,12 @@ export class CodexBackend implements ChatBackend {
 
   async complete(messages: ChatMessage[], options: ChatCompleteOptions = {}): Promise<ChatCompletion> {
     await this.ensureChild();
+    // Hackl runs the tools itself and uses Codex only as the model. A read-only
+    // sandbox and no approvals keep Codex from changing files or asking back.
     const threadResponse = await this.request("thread/start", {
       model: this.options.model,
+      approvalPolicy: "never",
+      sandbox: "read-only",
       ...(this.options.cwd ? { cwd: this.options.cwd } : {}),
     });
     const threadId = readThreadId(threadResponse);
@@ -198,6 +202,12 @@ export class CodexBackend implements ChatBackend {
       }
       return;
     }
+    if ("method" in frame && "id" in frame && frame.id !== undefined) {
+      // A server request (approval, elicitation): unanswered it would stall
+      // the turn, and Hackl never grants Codex extra rights.
+      this.send({ jsonrpc: "2.0", id: frame.id, error: { code: -32601, message: `Hackl does not handle ${frame.method}` } });
+      return;
+    }
     if ("method" in frame) {
       this.handleNotification(frame.method, frame.params);
     }
@@ -233,8 +243,13 @@ export class CodexBackend implements ChatBackend {
         return;
       }
       case "error": {
-        const message = typeof p.message === "string" ? p.message : "Codex error";
-        this.finishTurn(turn, new Error(message));
+        // Current app-servers nest the text: { error: { message, codexErrorInfo }, willRetry }.
+        if (p.willRetry === true) return;
+        const nested = (p.error ?? {}) as Record<string, unknown>;
+        const message = typeof nested.message === "string" ? nested.message
+          : typeof p.message === "string" ? p.message
+          : "Codex error";
+        this.finishTurn(turn, new Error(`Codex: ${message}`));
         return;
       }
       default:

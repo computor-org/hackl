@@ -3,7 +3,7 @@
 // of truth (no codegen). Server-to-client messages reuse core SessionEvent
 // verbatim, exactly as session.ts anticipated ("a future HTTP/SSE server
 // forwards these verbatim").
-import type { SessionEvent, ApprovalRequest, ConversationMessage, PromptMode, EngineStatus, DoctorReport, ModelEntry } from "@hackl/core";
+import type { SessionEvent, ApprovalRequest, ConversationMessage, PromptMode, EngineStatus, DoctorReport, ModelEntry, ApprovalScope } from "@hackl/core";
 
 export type { SessionEvent, ApprovalRequest, ConversationMessage, PromptMode, EngineStatus, DoctorReport, ModelEntry } from "@hackl/core";
 
@@ -20,6 +20,8 @@ export interface ApprovalResponseMessage {
   type: "approvalResponse";
   approvalId: string;
   approved: boolean;
+  // once (default), session or always, for requests that offered scopes.
+  scope?: ApprovalScope;
 }
 
 export interface CancelMessage {

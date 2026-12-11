@@ -5,6 +5,9 @@ import {
   createNodeWorkspaceHost,
   createMcpManager,
   runHacklPrompt,
+  requiresNonLocalEndpointApproval,
+  detectCodex,
+  pickAvailableModel,
 } from "@hackl/core";
 import type {
   HacklConfig,
@@ -14,6 +17,7 @@ import type {
   PromptMode,
   ConversationMessage,
   ApprovalRequest,
+  ApprovalAnswer,
   DebugLog,
 } from "@hackl/core";
 import type { CliArgs } from "./argparse";
@@ -33,7 +37,7 @@ export interface CreateAgentInput {
   config: HacklConfig;
   args: CliArgs;
   cwd: string;
-  requestApproval: (request: ApprovalRequest) => Promise<boolean>;
+  requestApproval: (request: ApprovalRequest) => Promise<ApprovalAnswer>;
 }
 
 export async function createAgentContext(input: CreateAgentInput): Promise<AgentContext> {
@@ -49,9 +53,14 @@ export async function createAgentContext(input: CreateAgentInput): Promise<Agent
     apiKey: config.apiKey || undefined,
   });
 
+  // Without an explicit model, Codex gets one it offers, never the local
+  // endpoint's placeholder name.
+  const codexModel = args.codex
+    ? config.codexModel || config.model || pickAvailableModel((await detectCodex({ command: config.codexCommand })).models) || ""
+    : "";
   const backend = args.codex
     ? buildBackend({
-        choice: { kind: "codex", model: config.codexModel || config.model || target.model },
+        choice: { kind: "codex", model: codexModel },
         codexCommand: config.codexCommand,
         cwd,
       })
@@ -84,7 +93,13 @@ export async function createAgentContext(input: CreateAgentInput): Promise<Agent
   const deps: SessionDeps = {
     backend,
     workspace: createNodeWorkspaceHost(cwd),
-    config: { maxToolFileChars: config.maxToolFileChars, maxContextTokens },
+    config: {
+      maxToolFileChars: config.maxToolFileChars,
+      maxContextTokens,
+      sandbox: config.sandbox,
+      remoteBackend: Boolean(args.codex) || requiresNonLocalEndpointApproval(target.endpoint),
+      privatePaths: config.privatePaths,
+    },
     mcp,
     requestApproval: input.requestApproval,
     debug,

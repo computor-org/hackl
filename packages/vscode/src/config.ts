@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
-import { normalizeMcpServers, DEFAULT_MAX_TOOL_CALLS } from "@hackl/core";
-import type { HacklConfig, AutocompleteConfig } from "@hackl/core";
+import { normalizeMcpServers, DEFAULT_MAX_TOOL_CALLS, parsePrivatePaths, parseSandboxConfig } from "@hackl/core";
+import type { HacklConfig, AutocompleteConfig, SandboxConfig } from "@hackl/core";
 export type { HacklConfig, AutocompleteConfig } from "@hackl/core";
 
 const DEFAULTS = {
@@ -73,5 +73,19 @@ export function readHacklConfig(): HacklConfig {
       maxPredictMs: c.get<number>("autocomplete.maxPredictMs", DEFAULTS.autocompleteMaxPredictMs),
     },
     mcp: normalizeMcpServers(c.get<Record<string, unknown>>("mcp", {})),
+    sandbox: readSandbox(c),
+    privatePaths: parsePrivatePaths(c.inspect<string[]>("privatePaths")?.globalValue),
   };
+}
+
+// Only the user's own settings count: an opened folder must not switch its own
+// sandbox off through .vscode/settings.json.
+function readSandbox(c: vscode.WorkspaceConfiguration): SandboxConfig {
+  const user = <T>(key: string): T | undefined => c.inspect<T>(key)?.globalValue;
+  return parseSandboxConfig({
+    mode: user<string>("sandbox.mode"),
+    network: user<boolean>("sandbox.network"),
+    wrapper: user<string[]>("sandbox.wrapper"),
+    writable: user<string[]>("sandbox.writable"),
+  });
 }

@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { HacklConfig, McpServerConfig } from "@hackl/core";
-import { normalizeMcpServers, DEFAULT_MAX_TOOL_CALLS } from "@hackl/core";
+import { normalizeMcpServers, DEFAULT_MAX_TOOL_CALLS, DEFAULT_SANDBOX, parseSandboxConfig, parsePrivatePaths, sandboxFromEnv } from "@hackl/core";
 import type { CliArgs } from "./argparse";
 
 const DEFAULTS: HacklConfig = {
@@ -32,6 +32,8 @@ const DEFAULTS: HacklConfig = {
     maxPredictMs: 400,
   },
   mcp: {},
+  sandbox: DEFAULT_SANDBOX,
+  privatePaths: [],
 };
 
 export interface LoadConfigInput {
@@ -54,8 +56,14 @@ export function loadCliConfig(input: LoadConfigInput): HacklConfig {
 
   const config: HacklConfig = structuredCloneConfig(DEFAULTS);
 
-  applyPartial(config, readJson(readFileImpl(globalConfigPath(homeDir, env))));
+  const global = readJson(readFileImpl(globalConfigPath(homeDir, env)));
+  applyPartial(config, global);
   applyPartial(config, readJson(readFileImpl(path.join(input.cwd, ".hackl", "config.json"))));
+  // Isolation comes from the user's own config, environment and flags only: a
+  // checked-out repository must not switch its own sandbox off.
+  config.sandbox = parseSandboxConfig(global?.sandbox, config.sandbox);
+  config.sandbox = sandboxFromEnv(env, config.sandbox);
+  config.privatePaths = parsePrivatePaths(global?.privatePaths, homeDir);
   applyEnv(config, env);
   applyArgs(config, input.args);
 
@@ -81,6 +89,7 @@ function applyArgs(config: HacklConfig, args: CliArgs): void {
   if (args.model) { config.model = args.model; }
   if (args.thinking) { config.enableThinking = true; }
   if (args.maxToolCalls !== undefined) { config.maxToolCalls = args.maxToolCalls; }
+  if (args.sandbox) { config.sandbox = { ...config.sandbox, mode: args.sandbox }; }
 }
 
 function applyPartial(config: HacklConfig, partial: Record<string, unknown> | undefined): void {
