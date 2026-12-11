@@ -10,7 +10,8 @@ Use Ollama when it is already your local model runtime.
    ollama pull qwen3.5:9b
    ```
 
-3. In VS Code, run **Hackl: Configure Primary Endpoint and Model** with:
+3. Hackl finds it on its own. To pin it, run **Hackl: Configure Primary Endpoint
+   and Model** in VS Code with:
 
    ```text
    http://127.0.0.1:11434/v1
@@ -25,12 +26,13 @@ Use Ollama when it is already your local model runtime.
    }
    ```
 
-Use the exact model ID shown by `ollama list`. Run **Hackl: Check Local Server**
-to verify the connection.
+Use the exact model ID shown by `ollama list`. Run **Hackl: Check Local Server** to
+verify the connection.
 
-Ollama supports chat, edits, agent work, and review. It does not expose the llama.cpp-native
-completion routes used for inline autocomplete; configure a separate
-llama.cpp server if needed:
+Ollama supports chat, edits, agent work, and review. Autocomplete through its
+`/v1/completions` route is untested, because Ollama may wrap the raw FIM prompt
+in the model's chat template. For reliable autocomplete, run a small llama.cpp
+server next to it:
 
 ```jsonc
 {
