@@ -119,7 +119,8 @@ export async function runHacklPrompt(
   const toolRunner = orientation?.ok
     ? cacheWorkspaceOrientation(orientation.content, runTool)
     : runTool;
-  const contextText = renderWorkspaceContext(input.contextText, deps.workspace.root(), orientation);
+  const instructions = await readProjectInstructions(deps.workspace);
+  const contextText = renderWorkspaceContext(input.contextText, deps.workspace.root(), orientation, instructions);
 
   const messages: ChatMessage[] = buildHacklMessages(
     input.prompt,
@@ -221,8 +222,41 @@ export function isWorkspaceOrientationPrompt(prompt: string): boolean {
     || /\b(?:current|working)\s+(?:directory|folder|workspace|project|repo|repository)\b/.test(normalized);
 }
 
-function renderWorkspaceContext(contextText: string, root: string | undefined, orientation?: ToolResult): string {
+// The agent-instruction file of the repository, as Codex and Claude Code read
+// it. AGENTS.md wins over CLAUDE.md; long files are cut rather than skipped.
+export const PROJECT_INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md"];
+const PROJECT_INSTRUCTION_CHARS = 8000;
+
+export async function readProjectInstructions(workspace: WorkspaceToolHost): Promise<{ file: string; text: string } | undefined> {
+  if (!workspace.root()) return undefined;
+  for (const file of PROJECT_INSTRUCTION_FILES) {
+    let result: ToolResult;
+    try {
+      result = await workspace.readFile({ name: "read_file", path: file }, PROJECT_INSTRUCTION_CHARS + 2000);
+    } catch {
+      continue;
+    }
+    if (!result.ok) continue;
+    const text = stripLineNumbers(result.content).slice(0, PROJECT_INSTRUCTION_CHARS).trim();
+    if (text) return { file, text };
+  }
+  return undefined;
+}
+
+function stripLineNumbers(content: string): string {
+  return content.split("\n").map((line) => line.replace(/^\d+: /, "")).join("\n");
+}
+
+function renderWorkspaceContext(
+  contextText: string,
+  root: string | undefined,
+  orientation?: ToolResult,
+  instructions?: { file: string; text: string },
+): string {
   const sections = [`workspace root: ${root ?? "[no workspace folder]"}`, contextText || "[no editor context]"];
+  if (instructions) {
+    sections.push(`project instructions (${instructions.file}, follow them unless the user says otherwise):\n${instructions.text}`);
+  }
   if (orientation) {
     sections.push([
       "workspace files (collected by Hackl):",
