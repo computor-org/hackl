@@ -41,11 +41,5 @@
   },
   "allowScripts": {
     "esbuild@0.28.2": true
-  },
-  "overrides": {
-    "@hono/node-server": "2.1.5",
-    "body-parser": "2.4.0",
-    "fast-uri": "4.2.3",
-    "proxy-addr": "2.0.8"
   }
 }
