@@ -39,9 +39,9 @@ Hackl does not install a system service, login task, or tray application.
 - The server exits when the last client leaves. A crashed client expires after
   about ten seconds.
 - Closing or disabling the extension releases VS Code's client.
-- `hackl serve [model]` is the explicit foreground owner; Ctrl+C stops it.
+- `hackl serve [model]` is the explicit foreground owner, and Ctrl+C stops it.
 
-## What it does
+## Capabilities
 
 | Mode | Capability |
 | --- | --- |
@@ -57,23 +57,25 @@ anchored to source lines. All edits remain ordinary files you can inspect with
 Git.
 
 Inline autocomplete is enabled by default. The managed Qwen models use the same
-llama.cpp server for chat and fill-in-the-middle completion.
+server for chat and fill-in-the-middle completion.
 
 ## Use another server
 
-Set `hackl.endpoint` and optionally `hackl.model`, then run **Hackl: Check Local
-Server**.
+Hackl finds these servers on their default ports. Set `hackl.endpoint` and
+optionally `hackl.model` to pin one, then run **Hackl: Check Local Server**.
 
 | Provider | Typical endpoint | Guide |
 | --- | --- | --- |
 | LM Studio | `http://127.0.0.1:1234/v1` | [Setup](https://github.com/computor-org/hackl/blob/main/docs/setup-lmstudio.md) |
 | llama.cpp | `http://127.0.0.1:8080/v1` | [Setup](https://github.com/computor-org/hackl/blob/main/docs/setup-llamacpp.md) |
+| oMLX (Apple Silicon) | `http://127.0.0.1:8000/v1` | [Setup](https://github.com/computor-org/hackl/blob/main/docs/setup-omlx.md) |
+| Strata | `http://127.0.0.1:8095/v1` | [Setup](https://github.com/computor-org/hackl/blob/main/docs/setup-strata.md) |
 | Ollama | `http://127.0.0.1:11434/v1` | [Setup](https://github.com/computor-org/hackl/blob/main/docs/setup-ollama.md) |
 | OpenRouter | `https://openrouter.ai/api/v1` | [Setup](https://github.com/computor-org/hackl/blob/main/docs/setup-openrouter.md) |
 
-LM Studio and Ollama support chat and agent work but do not expose the
-llama.cpp-native completion routes Hackl uses for autocomplete. Configure a
-separate llama.cpp endpoint under `hackl.autocomplete.endpoint` if needed.
+llama.cpp, LM Studio and oMLX also drive autocomplete with a Qwen model. Strata
+serves chat only, and Ollama's FIM support is untested. For those, set a small
+llama.cpp server as `hackl.autocomplete.endpoint`.
 
 For an authenticated gateway, run **Hackl: Set API Key**. The key is stored in
 VS Code SecretStorage. Hackl asks before sending context to a configured

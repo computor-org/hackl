@@ -20,18 +20,24 @@ Review progression can be surfaced by Computor for teaching.
 
 ## Backend Boundary
 
-Hackl supports only OpenAI-compatible local or self-hosted endpoints:
+Hackl supports only OpenAI-compatible local or self-hosted endpoints. Without
+configuration it probes these in order:
 
-- llama.cpp: `http://localhost:8080/v1`
+- llama.cpp: `http://localhost:8080/v1`, then `:8081`
 - LM Studio: `http://localhost:1234/v1`
-- configured compatible endpoint, including a routed multi-model gateway
+- oMLX: `http://localhost:8000/v1`
+- Strata: `http://localhost:8095/v1`
+- Ollama: `http://localhost:11434/v1`
+
+A configured endpoint, including a routed multi-model gateway, replaces the
+probe.
 
 Users configure `hackl.endpoint` for the non-autocomplete modes. Hackl
 also exposes `hackl.autocomplete.endpoint` and `hackl.autocomplete.model` for a
 dedicated FIM endpoint. If the autocomplete endpoint is empty, Hackl reuses the
 configured or auto-discovered chat endpoint and carries `hackl.model` into the
 FIM request. Known Qwen, CodeGemma, and CodeLlama model names determine their
-FIM dialect directly; unknown models fall back to a `/tokenize` probe.
+FIM dialect directly, and unknown models fall back to a `/tokenize` probe.
 Bare server URLs are normalized to their OpenAI-compatible `/v1` base, while
 an explicitly supplied path such as OpenRouter's `/api/v1` is preserved.
 
@@ -45,32 +51,37 @@ the same `hackl.model` value without requiring a manual reconnect.
 
 Local servers are keyless. For an authenticated gateway (e.g. OpenRouter), Hackl
 sends a Bearer token on each chat request. The CLI reads it from `HACKL_API_KEY`,
-the `apiKey` config field, or `--api-key`; the VS Code extension stores it in
+the `apiKey` config field, or `--api-key`, and the VS Code extension stores it in
 SecretStorage via `Hackl: Set API Key`, never in settings.json.
 
 No provider-specific adapters, API presets, or custom history layer belong in
 this phase. A generic Bearer token for OpenAI-compatible gateways is supported
-(see above); it is not a per-provider integration.
+(see above), but it is not a per-provider integration.
 
 ## Managed local engine
 
 `@hackl/engine` (in `@hackl/core`) is one manager shared by the CLI, the VS Code
 extension host, and the server. It probes hardware (`probeSystem`), recommends a
-model (`recommendModel`, which prefers the 35B-A3B MoE over the dense 27B and
-Qwen 9B over Gemma 12B at ~16 GB), resolves or downloads a pinned, sha256-verified
-llama.cpp binary, pulls a GGUF into the shared cache, and supervises the process.
+model (`recommendModel`, the largest catalog model with FIM tokens that fits),
+resolves or downloads a pinned, sha256-verified llama.cpp binary, pulls a GGUF
+into the shared cache, and supervises the process. An older managed build is
+replaced by the pinned one on the next start that may download. On Apple
+Silicon the `omlx` runtime starts oMLX with the MLX build of the model instead.
 
 It binds `127.0.0.1` by default and composes the launch flags (context,
 n-cpu-moe, KV quant, flash-attn, sampler preset, MTP and mmproj) from the probe.
+Models with an n-gram table (Qwen4) add `--load-mode mmap --lazy-mode on -ot
+per_layer_token_embd=CPU`, so the table is read from the SSD per token instead
+of staying resident.
 A versioned per-user socket or Windows named-pipe coordinator atomically elects
-one owner. `hackl serve` hosts it in the foreground; CLI, VS Code, and desktop
+one owner. `hackl serve` hosts it in the foreground, while CLI, VS Code, and desktop
 clients use heartbeating leases. An automatic host stops after its last lease,
 while a foreground host stops only on its terminal signal. Model and launch
 state never change under a live owner.
 
 An already-running server is adopted read-only and external servers are never
 killed. Durable settings live as an `engine` block in
-`~/.config/hackl/config.json` (overrides only; defaults recomputed each launch).
+`~/.config/hackl/config.json` (overrides only, defaults are recomputed at each launch).
 The model cache (`~/.cache/llama.cpp`) and install dir (`~/.local/llama.cpp`)
 match the conventions of an existing manual/slopcode-infra install, so they
 interoperate. No OS service, login task, or system tray is installed.
@@ -79,11 +90,11 @@ interoperate. No OS service, login task, or system tray is installed.
 
 Hackl now keeps the default prompt small. A normal chat turn includes:
 
-- active/open file paths;
-- active cursor line and column;
-- selection range and selected text capped at 4000 characters;
-- explicit context targets when present;
-- recent chat transcript;
+- active/open file paths
+- active cursor line and column
+- selection range and selected text capped at 4000 characters
+- explicit context targets when present
+- recent chat transcript
 - a compact `HACKL_TOOL` contract.
 
 It does not include open-file bodies by default. If the model needs code, it
@@ -121,7 +132,7 @@ small and makes cache reuse more plausible because the stable prompt prefix
 changes less.
 
 Before each model turn, Hackl uses the endpoint's effective context when the
-server reports one; a local context setting is only a fallback for servers that
+server reports one. A local context setting is only a fallback for servers that
 do not expose it. The tool loop compacts at 75% of that effective window. It
 asks the same backend for a tool-free factual checkpoint capped at 4096 output
 tokens, keeps the latest eight assistant turns, and adds a deterministic
@@ -131,9 +142,9 @@ the agent moving without sending an oversized prompt.
 Portable KV-cache or slot-affinity control is not part of the OpenAI-compatible
 contract. The near-term cache strategy is therefore:
 
-- stable system prompt;
-- small metadata context by default;
-- no automatic file-body replay across turns;
+- stable system prompt
+- small metadata context by default
+- no automatic file-body replay across turns
 - backend-specific options only behind provider adapters, for example
   llama.cpp prompt-cache or slot controls where available.
 
@@ -164,7 +175,7 @@ toy tutor or a separate training sandbox.
 
 The product pattern is closer to Syntorial: a tool that teaches a domain by
 making the learner use a real instrument. Syntorial teaches synthesizer sound
-design through a working synthesizer and staged exercises; Hackl should teach
+design through a working synthesizer and staged exercises, and Hackl should teach
 AI-assisted coding through a working coding assistant and staged capability
 levels.
 
@@ -189,27 +200,38 @@ through the same stages explicitly.
 ## Model Policy
 
 Hackl uses one loaded Qwen model for every mode, autocomplete included. The Qwen
-line ships the infill tokens, so the chat server also drives FIM through
-`/infill`; the user does not swap models. A second endpoint stays optional for
-hosts that want lower keystroke latency from a smaller FIM model.
+line ships the infill tokens, so the chat server also drives FIM and the user
+does not swap models. A second endpoint stays optional for hosts that want lower
+keystroke latency from a smaller FIM model, and is required behind chat-only
+servers such as Strata.
 
-Local tiers, one model each (Gemma 4 is a chat-only alternative; it has no
-infill tokens, so it drives chat, edit, and agent but not autocomplete):
+| Memory | Agentic workflow (default) | Completion workflow |
+| --- | --- | --- |
+| 4-8 GB | Qwen2.5 Coder 1.5B or 3B | Qwen2.5 Coder 1.5B or 3B |
+| 16 GB | Qwen3.5 9B, 6 GB | Qwen2.5 Coder 7B, 4.7 GB |
+| 24 GB | Qwen4 35B-A3B IQ4_XS, 20.5 GB | Qwen2.5 Coder 7B, 4.7 GB |
+| 32 GB or more | Qwen4 35B-A3B Q4_K_XL, 24.7 GB | Qwen3 Coder 30B-A3B, 17.7 GB |
 
-- Small RAM or weak GPU: Qwen3.5 4B, or Gemma 4 E2B.
-- Normal laptop or desktop: Qwen3.5 9B, or Gemma 4 E4B.
-- Large local machine (24-32 GB): Qwen3.8 27B, or Gemma 4 26B-A4B.
+The completion workflow serves autocomplete and chat about code without agent
+work. Coder models fill more FIM gaps correctly and answer without a reasoning
+phase, and they run Qwen's Coder sampler (temp 0.7, top-p 0.8, top-k 20, repeat
+penalty 1.05) instead of the thinking preset below.
 
-Each runs Qwen's "thinking + precise coding" sampler (temp 0.6, top-p 0.95,
-top-k 20, min-p 0) with reasoning capped at 4096 tokens. The cap stops a thinking
-model from looping through the whole turn in agent mode; on llama.cpp it is the
+Gemma 4 12B and gpt-oss 20B stay in the catalog as chat-only alternatives. They
+have no infill tokens and are never recommended over a model that fits and has.
+
+The agentic models run Qwen's "thinking + precise coding" sampler (temp 0.6,
+top-p 0.95, top-k 20, min-p 0) with reasoning capped at 4096 tokens. The cap stops a thinking
+model from looping through the whole turn in agent mode. On llama.cpp it is the
 `--reasoning-budget` flag, otherwise Hackl sends it per request from
 `hackl.reasoningBudget`.
 
-Autocomplete is deliberately narrow: it calls llama.cpp `/infill` first,
-falls back to `/completion` with FIM markers, detects Qwen, CodeGemma, and
-CodeLlama marker dialects, and never mutates files. `/infill` skips the chat
-template, so FIM never enters a reasoning phase even on a thinking model.
+Autocomplete is deliberately narrow: it calls llama.cpp `/infill` first, then
+`/completion` and finally `/v1/completions` with the FIM markers in a raw prompt
+(LM Studio, oMLX). It remembers the route that answered per server. It detects
+Qwen, CodeGemma, and CodeLlama marker dialects and never mutates files. None of
+these routes applies the chat template, so FIM never enters a reasoning phase
+even on a thinking model.
 
 ## UI Direction
 
@@ -222,17 +244,17 @@ by the user.
 
 The renderer should stay small and local:
 
-- no external network resources;
-- VS Code theme variables and codicon-compatible layout;
-- compact TUI-like transcript rather than a web app look;
-- Markdown rendering for assistant responses;
-- local LaTeX math rendering for physics and mathematics explanations;
-- prompt preprocessing/model phase status;
-- gray reasoning display from `<think>` or reasoning deltas;
-- estimated input-token/context-window meter;
-- clear busy/error states, Enter-to-send, and transcript clearing;
-- compact context controls;
-- discard-last-annotations control;
+- no external network resources
+- VS Code theme variables and codicon-compatible layout
+- compact TUI-like transcript rather than a web app look
+- Markdown rendering for assistant responses
+- local LaTeX math rendering for physics and mathematics explanations
+- prompt preprocessing/model phase status
+- gray reasoning display from `<think>` or reasoning deltas
+- estimated input-token/context-window meter
+- clear busy/error states, Enter-to-send, and transcript clearing
+- compact context controls
+- discard-last-annotations control
 - future room for `@luna` and `@tutor`.
 
 Native VS Code chat remains a candidate once the product needs deeper built-in

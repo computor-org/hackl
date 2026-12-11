@@ -7,9 +7,16 @@
 <p align="center">Hack with local AI.</p>
 
 Hackl is a local-first AI coding assistant. It talks to a local OpenAI-compatible
-server by default (llama.cpp or LM Studio auto-detected; Ollama needs
-`hackl.endpoint` set to its `/v1` address), with no forced sign-in and no
-telemetry. The agent backend is shared between a VS Code extension and a terminal
+server by default, with no forced sign-in and no telemetry. It finds these
+servers on their default ports:
+
+| Server | Port | Chat and agent | Autocomplete (FIM) |
+| --- | --- | --- | --- |
+| llama.cpp | 8080, 8081 | yes | `/infill` |
+| LM Studio (GGUF and MLX) | 1234 | yes | `/v1/completions` |
+| oMLX (MLX) | 8000 | yes | `/v1/completions` |
+| Strata | 8095 | yes | no, use a separate FIM server |
+| Ollama | 11434 | yes | untested | The agent backend is shared between a VS Code extension and a terminal
 CLI, and both expose Model Context Protocol (MCP) tools.
 
 ## Purpose
@@ -30,11 +37,11 @@ MCP tools for everyday work outside any course.
 - **Desktop:** download the build for your platform from
   [GitHub Releases](https://github.com/computor-org/hackl/releases).
 - **CLI:** download `hackl-<version>.js` from the same release. It requires
-  Node.js 22 or newer. Run it with `node hackl-<version>.js`; on macOS or Linux
+  Node.js 22 or newer. Run it with `node hackl-<version>.js`. On macOS or Linux
   you can rename it to `hackl`, mark it executable, and put it on `PATH`.
 
-Leave the endpoint empty to use Hackl's managed local llama.cpp session. See
-the [llama.cpp setup](docs/setup-llamacpp.md) or connect
+Leave the endpoint empty to use Hackl's managed local engine. See the
+[llama.cpp setup](docs/setup-llamacpp.md) or connect
 [LM Studio](docs/setup-lmstudio.md), [Ollama](docs/setup-ollama.md), or
 [OpenRouter](docs/setup-openrouter.md).
 
@@ -82,9 +89,9 @@ loopback WebSocket and serves the shared web UI:
 hackl serve --open
 ```
 
-It binds `127.0.0.1` only and prints a one-time URL carrying an auth token; the
+It binds `127.0.0.1` only and prints a one-time URL carrying an auth token, and the
 server immediately swaps the token into an `HttpOnly` cookie and redirects, so it
-never lingers in the address bar. All five modes are available (default agent);
+never lingers in the address bar. All five modes are available (default agent), and
 yolo requires `--allow-yolo`. The same UI is the basis for the desktop app. See
 [`SECURITY.md`](SECURITY.md).
 
@@ -104,8 +111,8 @@ code, so neither artifact carries a third-party Node package.
 
 ## Managed local engine
 
-`hackl` can set up and run llama.cpp for you, sized to your machine, all on
-localhost:
+`hackl` can set up and run llama.cpp, or oMLX on Apple Silicon, sized to your
+machine, all on localhost:
 
 ```sh
   hackl serve [model]          # foreground engine + both browser UIs
@@ -115,26 +122,54 @@ localhost:
 ```
 
 `hackl serve` stays in the foreground and Ctrl+C stops it. Ordinary CLI, VS Code,
-and desktop clients share one temporary background session; it exits when the
+and desktop clients share one temporary background session, which exits when the
 last clean client leaves or about ten seconds after crashed clients stop
 heartbeating. The first starter owns the model and launch settings. There is no
 installed service, login task, or tray process.
 
-The managed server binds `127.0.0.1` by default; `--allow-remote` opts into
+The managed server binds `127.0.0.1` by default, and `--allow-remote` opts into
 `0.0.0.0`. `hackl serve` prints both Hackl's UI and llama.cpp's own WebUI.
 
-Model choice is hardware-aware (`recommendModel`): it picks the largest catalog
-model that fits, spanning a 1.5B coder up to Qwen3.8-27B. At **~16 GB, Qwen 9B
-is preferred over Gemma 12B** (it fits better, ships FIM tokens, and is stronger
-at code). Knobs (context, KV quant, mmproj, threads, ...) default from the probe
-and are overridable per model.
+`recommendModel` picks the largest catalog model that fits the memory, and among
+those only models with FIM tokens, because autocomplete reuses the chat model.
+The workflow decides between the strongest agent model and a Coder model for
+autocomplete and chat about code without agent work (`--workflow completion` or
+`"workflow": "completion"` in the `engine` block of `~/.config/hackl/config.json`):
+
+| Memory | Agentic (default) | Completion |
+| --- | --- | --- |
+| 16 GB | Qwen3.5 9B | Qwen2.5 Coder 7B |
+| 24 GB | Qwen4 35B-A3B, IQ4_XS | Qwen2.5 Coder 7B |
+| 32 GB or more | Qwen4 35B-A3B, Q4_K_XL | Qwen3 Coder 30B-A3B |
+
+In a single-line FIM test on HumanEval (1033 gaps, llama.cpp, Q4), Qwen3 Coder
+30B-A3B filled 92.2 % of the gaps correctly, Qwen2.5 Coder 7B 91.0 % and Qwen3.5
+9B 86.2 %.
+
+Memory means RAM on a Mac or CPU. With a CUDA or ROCm GPU it is the VRAM or half
+the RAM, whichever is larger.
+
+Qwen4 35B-A3B is a mixture-of-experts model with 3B active parameters. Its
+n-gram table (11.5 GB) stays on the SSD and is read row by row per token, so
+20.5 GB (IQ4_XS) or 24.7 GB (Q4_K_XL) stay resident. Knobs (context, KV quant,
+mmproj, threads, ...) default from the probe and are overridable per model.
+
+On Apple Silicon, `--runtime omlx` (or `"runtime": "omlx"` in the `engine` block
+of `~/.config/hackl/config.json`) runs the MLX build of the model in
+[oMLX](https://github.com/jundot/omlx) instead of llama.cpp. Install oMLX with
+`brew install jundot/omlx/omlx`.
+
+Model downloads use the Hugging Face CLI (`brew install huggingface-cli` or
+`uv tool install "huggingface_hub[cli]"`). `hackl models` lists the catalog,
+names the recommended model for this machine and says which of these tools is
+missing.
 
 VS Code starts or joins the session on demand. Use **Hackl: Local Server:
 Download Model** to prefetch a model with confirmation, visible progress, and
-cancellation; the command can select the downloaded model for the next start.
+cancellation. The command can select the downloaded model for the next start.
 Its server status item directly toggles the global, persistent
 `hackl.engine.enabled` setting. Turning it off releases VS Code's lease without changing autocomplete, other clients,
-manual `hackl serve`, LM Studio, Ollama, or remote providers. See
+manual `hackl serve`, LM Studio, oMLX, Ollama, or remote providers. See
 [`docs/setup-llamacpp.md`](docs/setup-llamacpp.md).
 
 ## Remote endpoints (OpenRouter)
@@ -170,8 +205,8 @@ hackl --codex --model <codex-model> "..."    # pick a Codex model
 In VS Code, run `Hackl: Select Backend` and choose Codex (or `Hackl: Log in to
 Codex`). Codex is wired into the CLI and the VS Code extension.
 
-OpenAI [recommends API-key authentication for programmatic use](https://developers.openai.com/codex/auth);
-`codex login` (your ChatGPT plan) also works for personal use. Your Codex usage
+OpenAI [recommends API-key authentication for programmatic use](https://developers.openai.com/codex/auth),
+while `codex login` (your ChatGPT plan) also works for personal use. Your Codex usage
 is governed by [OpenAI's terms](https://openai.com/policies/service-terms/) and
 you are responsible for complying with them, including not exposing Codex
 execution in untrusted or public environments.

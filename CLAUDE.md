@@ -52,7 +52,7 @@ API key (e.g. OpenRouter), and the Codex app-server. MCP tools work across the
 frontends. Scope is open; weigh new directions on their merits.
 
 Managed local engine: `@hackl/engine` (in core) probes hardware, recommends a
-model, installs/adopts and supervises llama.cpp. `hackl serve [model]` is the
+model, installs/adopts and supervises llama.cpp, or oMLX on Apple Silicon. `hackl serve [model]` is the
 explicit foreground owner; ordinary CLI, VS Code, and desktop clients share one
 lease-based automatic session that exits after the last client. The first
 starter owns the model and launch state. No installed service or tray process
@@ -61,10 +61,12 @@ of autocomplete and never stops a manual or external server.
 It binds `127.0.0.1` by default; the managed llama.cpp binary is a pinned,
 sha256-verified download (never at npm install). Defaults derive from the
 slopcode-infra launch profile; the public model catalog is a curated subset.
-Model guidance: Qwen3.8 27B is the largest catalog model for a 32 GB Mac; prefer
-Qwen 9B over Gemma 12B at ~16 GB. Engine config: `~/.config/hackl/config.json`
+Model guidance: the recommended model always has FIM tokens. Qwen4 35B-A3B
+(n-gram table on SSD) runs at IQ4_XS on 24 GB and Q4_K_XL on 32 GB or more,
+Qwen 9B on ~16 GB. Engine config: `~/.config/hackl/config.json`
 (`engine` block, overrides only); runtime state: `~/.local/state/hackl/`; model
-cache `~/.cache/llama.cpp`; binary `~/.local/llama.cpp` or the managed cache.
+cache `~/.cache/llama.cpp`, MLX models `~/.cache/hackl/mlx`; binary
+`~/.local/llama.cpp` or the managed cache.
 An already-running server is adopted read-only and never stopped by hackl.
 
 ## llama.vscode Provenance
