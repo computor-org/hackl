@@ -18,7 +18,7 @@ hackl models remove <model>   # reclaim managed model storage
 ```
 
 The first client chooses the model and launch settings. VS Code, CLI, and
-desktop clients then share that process. It exits after the last client leaves;
+desktop clients then share that process. It exits after the last client leaves, and
 crashed clients expire after about ten seconds. `hackl serve` remains in the
 foreground until Ctrl+C.
 
@@ -70,7 +70,7 @@ chat without autocomplete.
 ## Network safety
 
 Managed servers bind `127.0.0.1`. `hackl serve --allow-remote` binds llama.cpp
-to `0.0.0.0`; use that only on a trusted network with suitable firewall and
+to `0.0.0.0`. Use that only on a trusted network with suitable firewall and
 authentication controls. The Hackl browser UI remains loopback-only unless its
 own `--host` option is changed.
 
