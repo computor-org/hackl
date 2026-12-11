@@ -45,7 +45,12 @@ export function composeServerArgs(
     "--metrics",
     "--log-timestamps",
   );
-  if (knobs.noMmap) args.push("--no-mmap");
+  if (model?.engram) {
+    // Rows of the n-gram table are read from SSD per token instead of staying resident.
+    args.push("--load-mode", "mmap", "--lazy-mode", "on", "-ot", "per_layer_token_embd=CPU");
+  } else if (knobs.noMmap) {
+    args.push("--load-mode", "none");
+  }
   if (knobs.fit) args.push("-fit", knobs.fit);
   if (knobs.cacheReuse > 0) args.push("--cache-reuse", String(knobs.cacheReuse));
   if (mmprojPath) {
@@ -64,6 +69,8 @@ export function composeServerArgs(
 export interface StartOptions {
   serverBin: string;
   serverArgs?: string[];
+  // Complete argv for a non-llama.cpp runtime (oMLX); replaces the composed llama-server args.
+  argv?: string[];
   modelPath: string;
   mmprojPath?: string;
   model?: ModelOption;
@@ -78,7 +85,7 @@ export async function startEngine(opts: StartOptions): Promise<EngineState> {
   fs.mkdirSync(dir, { recursive: true });
   const argv = [
     ...(opts.serverArgs ?? []),
-    ...composeServerArgs(opts.modelPath, opts.mmprojPath, opts.model, opts.knobs),
+    ...(opts.argv ?? composeServerArgs(opts.modelPath, opts.mmprojPath, opts.model, opts.knobs)),
   ];
   const logFd = fs.openSync(stateFile("log", env), "a");
   const child = spawn(opts.serverBin, argv, { detached: false, stdio: ["ignore", logFd, logFd], env });
@@ -148,10 +155,10 @@ async function waitForReady(host: string, port: number, timeoutMs: number, alive
   const url = `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}/health`;
   while (Date.now() < deadline) {
     if (await probeOnce(url)) return;
-    if (!alive()) throw new Error("llama-server exited before becoming ready (check engine.log)");
+    if (!alive()) throw new Error("the inference server exited before becoming ready (check engine.log)");
     await delay(1500);
   }
-  throw new Error("timed out waiting for llama-server to become ready");
+  throw new Error("timed out waiting for the inference server to become ready");
 }
 
 async function probeOnce(url: string): Promise<boolean> {

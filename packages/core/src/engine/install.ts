@@ -12,6 +12,9 @@ export interface ResolvedServer {
   bin: string;
   libDir?: string;
   source: ServerSource;
+  // A managed build older than the pinned tag: usable, but it may lack flags and
+  // model architectures (Qwen4) that the current catalog needs.
+  stale?: boolean;
 }
 
 const EXE = process.platform === "win32" ? "llama-server.exe" : "llama-server";
@@ -25,11 +28,30 @@ export async function resolveServerBin(env: NodeJS.ProcessEnv = process.env): Pr
   const homeBin = path.join(llamacppHome(env), EXE);
   if (fs.existsSync(homeBin)) return { bin: homeBin, libDir: path.dirname(homeBin), source: "home" };
 
-  const managed = newestManagedBin(env);
-  if (managed) return { bin: managed, libDir: path.dirname(managed), source: "managed" };
+  const pinned = path.join(managedBinRoot(env), LLAMACPP_RELEASE.tag, EXE);
+  if (fs.existsSync(pinned)) return { bin: pinned, libDir: path.dirname(pinned), source: "managed" };
 
   if (await commandExists("llama-server")) return { bin: "llama-server", source: "path" };
+
+  const older = newestManagedBin(env);
+  if (older) return { bin: older, libDir: path.dirname(older), source: "managed", stale: true };
   return undefined;
+}
+
+// Older managed builds are superseded once the pinned tag is installed.
+export function removeStaleManagedBins(env: NodeJS.ProcessEnv = process.env): string[] {
+  const root = managedBinRoot(env);
+  const removed: string[] = [];
+  let dirs: string[] = [];
+  try { dirs = fs.readdirSync(root); } catch { return removed; }
+  for (const dir of dirs) {
+    if (dir === LLAMACPP_RELEASE.tag) continue;
+    const full = path.join(root, dir);
+    if (!fs.existsSync(path.join(full, EXE))) continue;
+    fs.rmSync(full, { recursive: true, force: true });
+    removed.push(full);
+  }
+  return removed;
 }
 
 function newestManagedBin(env: NodeJS.ProcessEnv): string | undefined {
@@ -99,6 +121,7 @@ export async function installManaged(env: NodeJS.ProcessEnv = process.env, log: 
   }
   try { fs.chmodSync(path.join(destDir, EXE), 0o755); } catch { /* */ }
   log(`installed llama.cpp ${table.tag} at ${destDir}`);
+  for (const dir of removeStaleManagedBins(env)) log(`removed superseded llama.cpp build ${dir}`);
   return { bin: path.join(destDir, EXE), libDir: destDir, source: "managed" };
 }
 

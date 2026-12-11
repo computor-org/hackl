@@ -52,7 +52,21 @@ function walkGguf(dir: string): string[] {
 }
 
 export function modelPath(model: ModelOption, env: NodeJS.ProcessEnv = process.env): string | undefined {
-  return findGguf(model, model.include, env);
+  const hit = findGguf(model, model.include, env);
+  return hit && splitComplete(hit) ? hit : undefined;
+}
+
+// llama.cpp loads "-00001-of-0000N" and opens the siblings itself; an interrupted
+// download leaves the first shard alone, which must not count as installed.
+export function splitComplete(file: string): boolean {
+  const match = /-(\d{5})-of-(\d{5})\.gguf$/.exec(file);
+  if (!match) return true;
+  const total = Number(match[2]);
+  for (let i = 1; i <= total; i++) {
+    const shard = file.replace(/-\d{5}-of-/, `-${String(i).padStart(5, "0")}-of-`);
+    if (!fs.existsSync(shard)) return false;
+  }
+  return true;
 }
 
 export function mmprojPath(model: ModelOption, env: NodeJS.ProcessEnv = process.env): string | undefined {
