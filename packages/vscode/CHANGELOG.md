@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1 pre-release
+
+- MoE models such as Qwen3 Coder 30B-A3B keep their experts on the GPU when they fit the VRAM, and the VRAM of several GPUs is added up. On two RTX 5060 Ti the 30B decodes at 124 instead of 3.5 tok/s.
+- The chat lists the server's models right after the managed server is started from the status item or the command.
+
 ## 0.7.0 pre-release
 
 - Autocomplete works with LM Studio and oMLX. Hackl sends the FIM prompt to `/v1/completions` when a server has no llama.cpp `/infill`.
