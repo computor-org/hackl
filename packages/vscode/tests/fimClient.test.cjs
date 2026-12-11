@@ -6,7 +6,10 @@ const {
   capSuffix,
   trimAtStops,
   dedupeAgainstSuffix,
+  resetFimRouteCache,
 } = require("../dist/fimClient.js");
+
+test.beforeEach(() => resetFimRouteCache());
 
 const QWEN_SUPPORT = {
   supported: true,
@@ -167,4 +170,63 @@ test("requestFim sends the bearer key on every route when given one, none otherw
       }
     }
   }
+});
+
+function openAiOk(text) {
+  return { ok: true, json: async () => ({ choices: [{ text }] }) };
+}
+
+test("requestFim sends the Qwen template to /v1/completions when the llama.cpp routes are missing", async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url: String(url), body: JSON.parse(init.body) });
+    return String(url).endsWith("/v1/completions") ? openAiOk("mid") : notOk();
+  };
+  const result = await requestFim(
+    { root: "http://localhost:8000", endpoint: "http://localhost:8000/v1", support: QWEN_SUPPORT, fetchImpl, model: "qwen" },
+    { prefix: "pre", suffix: "suf", maxTokens: 16 },
+  );
+  assert.equal(result, "mid");
+  assert.deepEqual(calls.map((c) => c.url), [
+    "http://localhost:8000/infill",
+    "http://localhost:8000/completion",
+    "http://localhost:8000/v1/completions",
+  ]);
+  const body = calls[2].body;
+  assert.equal(body.prompt, "<|fim_prefix|>pre<|fim_suffix|>suf<|fim_middle|>");
+  assert.equal(body.suffix, undefined);
+  assert.equal(body.max_tokens, 16);
+  assert.equal(body.model, "qwen");
+  assert.ok(!body.stop.includes("\n"));
+});
+
+test("requestFim cuts a /v1/completions answer at the line break in single-line mode", async () => {
+  const fetchImpl = async (url) => String(url).endsWith("/v1/completions") ? openAiOk("a + b\n    pass") : notOk();
+  const result = await requestFim(
+    { root: "http://localhost:8000", endpoint: "http://localhost:8000/v1", support: QWEN_SUPPORT, fetchImpl },
+    { prefix: "def add(a, b):\n    return ", suffix: "\n", maxTokens: 16 },
+  );
+  assert.equal(result, "a + b");
+});
+
+test("requestFim reuses the route that answered and probes again after it fails", async () => {
+  const calls = [];
+  let v1Up = true;
+  const fetchImpl = async (url) => {
+    calls.push(String(url));
+    return String(url).endsWith("/v1/completions") && v1Up ? openAiOk("x") : notOk();
+  };
+  const options = { root: "http://localhost:1234", endpoint: "http://localhost:1234/v1", support: QWEN_SUPPORT, fetchImpl };
+  const request = { prefix: "a", suffix: "b", maxTokens: 8 };
+  await requestFim(options, request);
+  calls.length = 0;
+  assert.equal(await requestFim(options, request), "x");
+  assert.deepEqual(calls, ["http://localhost:1234/v1/completions"]);
+  v1Up = false;
+  calls.length = 0;
+  assert.equal(await requestFim(options, request), undefined);
+  assert.deepEqual(calls, ["http://localhost:1234/v1/completions"]);
+  calls.length = 0;
+  await requestFim(options, request);
+  assert.equal(calls.length, 3);
 });

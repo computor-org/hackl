@@ -106,38 +106,43 @@ export async function requestFim(options: FimClientOptions, request: FimRequest)
     stream: false,
     ...(options.model ? { model: options.model } : {}),
   };
-
-  const infillResult = await tryPost(
-    fetchImpl,
-    `${root}/infill`,
-    {
-      ...sharedBody,
-      input_prefix: prefix,
-      input_suffix: suffix,
-      prompt: "",
-    },
-    request.signal,
-    options.apiKey,
-  );
-  if (infillResult !== undefined) {
-    return finalise(infillResult, suffix, stops);
-  }
-
-  const completionResult = await tryPost(
-    fetchImpl,
-    `${root}/completion`,
-    {
-      ...sharedBody,
+  const routes: Record<FimRoute, () => Promise<string | undefined>> = {
+    infill: () => tryPost(fetchImpl, `${root}/infill`,
+      { ...sharedBody, input_prefix: prefix, input_suffix: suffix, prompt: "" }, request.signal, options.apiKey),
+    completion: () => tryPost(fetchImpl, `${root}/completion`,
+      { ...sharedBody, prompt: options.support.template(prefix, suffix) }, request.signal, options.apiKey),
+    // LM Studio, oMLX and other OpenAI-style servers have no llama.cpp routes but
+    // pass the FIM markers through as special tokens in a raw text completion.
+    "v1-completions": () => tryPost(fetchImpl, openAiCompletionsUrl(options.endpoint ?? root), {
       prompt: options.support.template(prefix, suffix),
-    },
-    request.signal,
-    options.apiKey,
-  );
-  if (completionResult !== undefined) {
-    return finalise(completionResult, suffix, stops);
+      max_tokens: request.maxTokens,
+      temperature: 0.15,
+      // oMLX 0.7 ends generation at once on a bare newline stop; finalise() cuts lines here.
+      stop: options.support.stop,
+      stream: false,
+      ...(options.model ? { model: options.model } : {}),
+    }, request.signal, options.apiKey, "openai"),
+  };
+  const known = workingRoute.get(root);
+  for (const route of known ? [known] : FIM_ROUTES) {
+    const text = await routes[route]();
+    if (text !== undefined) {
+      workingRoute.set(root, route);
+      return finalise(text, suffix, stops);
+    }
   }
-
+  // A remembered route that stopped answering (server swapped) is probed afresh next time.
+  workingRoute.delete(root);
   return undefined;
+}
+
+type FimRoute = "infill" | "completion" | "v1-completions";
+const FIM_ROUTES: FimRoute[] = ["infill", "completion", "v1-completions"];
+// Per server root, so each keystroke costs one request once the route is known.
+const workingRoute = new Map<string, FimRoute>();
+
+export function resetFimRouteCache(): void {
+  workingRoute.clear();
 }
 
 async function tryPost(

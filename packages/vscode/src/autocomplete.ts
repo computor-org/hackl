@@ -226,8 +226,8 @@ class AutocompleteController {
   private showEndpointFailure(): void {
     this.status.text = "$(circle-slash) Hackl AC";
     this.status.tooltip =
-      "The autocomplete endpoint offers neither llama.cpp /infill nor /v1/completions. " +
-      "Check hackl.autocomplete.endpoint. Click to retry.";
+      "The autocomplete endpoint answers none of /infill, /completion and /v1/completions. " +
+      "Chat-only servers such as Strata need a separate FIM server in hackl.autocomplete.endpoint. Click to retry.";
     this.status.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
   }
 

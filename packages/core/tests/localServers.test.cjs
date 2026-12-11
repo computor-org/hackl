@@ -491,3 +491,18 @@ test("auto-detection still gives up on a slow port after the short timeout", asy
   }));
   assert.equal(outcome.v?.model, "local-model");
 });
+
+test("resolveChatTarget finds oMLX, Strata and Ollama on their default ports when nothing else answers", async () => {
+  const { LOCAL_SERVER_CANDIDATES } = require("../dist/localServers.js");
+  for (const [port, model] of [["8000", "omlx-model"], ["8095", "strata-model"], ["11434", "ollama-model"]]) {
+    const target = await resolveChatTarget({
+      endpointConfigured: false,
+      candidates: LOCAL_SERVER_CANDIDATES,
+      fetchImpl: async (url) => {
+        if (!String(url).startsWith(`http://localhost:${port}/`)) throw new Error("offline");
+        return modelResponse(model);
+      },
+    });
+    assert.deepEqual(target, { endpoint: `http://localhost:${port}/v1`, model });
+  }
+});
