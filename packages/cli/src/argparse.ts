@@ -10,6 +10,9 @@ export interface CliArgs {
   runtime?: "llama.cpp" | "omlx";
   workflow?: "agentic" | "completion";
   sandbox?: "off" | "auto" | "bwrap" | "seatbelt" | "wrapper";
+  continueSession?: boolean;
+  // "" lists the sessions of this folder; otherwise a session id.
+  resume?: string;
   token?: string;
   open: boolean;
   allowYolo: boolean;
@@ -119,6 +122,21 @@ export function parseArgs(argv: string[]): CliArgs {
         break;
       }
       case "--yolo": args.mode = "yolo"; break;
+      case "--continue":
+      case "-c": args.continueSession = true; break;
+      case "--resume": {
+        // An id has the shape 2026-12-11-a1b2c3; anything else is the prompt.
+        const next = argv[i + 1];
+        if (inlineValue !== undefined) {
+          args.resume = inlineValue;
+        } else if (next !== undefined && /^\d{4}-\d{2}-\d{2}-[0-9a-f]{6}$/.test(next)) {
+          args.resume = next;
+          i++;
+        } else {
+          args.resume = "";
+        }
+        break;
+      }
       case "--sandbox": {
         const value = takeValue();
         if (!["off", "auto", "bwrap", "seatbelt", "wrapper"].includes(value)) {

@@ -30,6 +30,8 @@ Options:
   --endpoint <url>             OpenAI-compatible base URL (default: auto-detect)
   --api-key <key>              Bearer token for the endpoint (e.g. OpenRouter).
                                Prefer HACKL_API_KEY to keep it out of shell history.
+  -c, --continue               continue this folder's latest session
+  --resume [id]                resume a session; without an id, list this folder's sessions
   --sandbox auto|bwrap|seatbelt|wrapper|off
                                isolation for agent commands (default auto:
                                bubblewrap on Linux/WSL2, Seatbelt on macOS)
