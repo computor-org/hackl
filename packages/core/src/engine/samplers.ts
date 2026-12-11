@@ -17,7 +17,13 @@ export function samplerArgs(model: ModelOption | undefined, knobs: Knobs): strin
       "--presence-penalty", "0.0", "--repeat-penalty", "1.0", "--no-context-shift"];
   }
 
-  // qwen / qwen-coder default.
+  if (family === "qwen-coder") {
+    // Qwen's recommended Coder preset; Coder models answer without a reasoning phase.
+    return ["--temp", "0.7", "--top-p", "0.8", "--top-k", "20", "--min-p", "0",
+      "--presence-penalty", "0.0", "--repeat-penalty", "1.05", "--no-context-shift"];
+  }
+
+  // qwen default.
   const args = ["--temp", "0.6", "--top-p", "0.95", "--top-k", "20", "--min-p", "0",
     "--presence-penalty", "0.0", "--repeat-penalty", "1.0",
     "--reasoning-format", "deepseek", "--reasoning-budget", String(knobs.reasoningBudget),

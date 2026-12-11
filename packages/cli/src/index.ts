@@ -40,6 +40,9 @@ async function main(): Promise<void> {
     return;
   }
 
+  // The engine host is a child process, so the choice travels through the environment.
+  if (args.runtime) process.env.HACKL_RUNTIME = args.runtime;
+  if (args.workflow) process.env.HACKL_WORKFLOW = args.workflow;
   if (args.command === "serve") {
     process.exit(await runServeCommand(args));
   }

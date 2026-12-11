@@ -12,3 +12,5 @@ export * from "./manager";
 export * from "./sessionTypes";
 export * from "./sessionHost";
 export * from "./sessionClient";
+export * from "./releases";
+export * from "./omlx";
