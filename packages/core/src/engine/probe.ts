@@ -20,15 +20,21 @@ function gib(bytes: number): number {
 }
 
 // Parse `nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits`,
-// e.g. "NVIDIA GeForce RTX 4090, 24576".
-export function parseNvidiaSmi(stdout: string): { vramGB: number; name: string } | undefined {
-  const line = stdout.split(/\r?\n/).map((s) => s.trim()).find(Boolean);
-  if (!line) return undefined;
-  const parts = line.split(",").map((s) => s.trim());
-  if (parts.length < 2) return undefined;
-  const mib = Number(parts[parts.length - 1]);
-  if (!Number.isFinite(mib) || mib <= 0) return undefined;
-  return { vramGB: Math.round((mib / 1024) * 10) / 10, name: parts.slice(0, -1).join(", ") };
+// e.g. "NVIDIA GeForce RTX 4090, 24576", one line per GPU. llama.cpp splits the
+// layers over all GPUs, so the usable VRAM is their sum.
+export function parseNvidiaSmi(stdout: string): { vramGB: number; name: string; count: number } | undefined {
+  let mib = 0;
+  const names: string[] = [];
+  for (const line of stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)) {
+    const parts = line.split(",").map((s) => s.trim());
+    const value = Number(parts[parts.length - 1]);
+    if (parts.length < 2 || !Number.isFinite(value) || value <= 0) continue;
+    mib += value;
+    names.push(parts.slice(0, -1).join(", "));
+  }
+  if (!names.length) return undefined;
+  const name = names.every((n) => n === names[0]) && names.length > 1 ? `${names.length}x ${names[0]}` : names.join(" + ");
+  return { vramGB: Math.round((mib / 1024) * 10) / 10, name, count: names.length };
 }
 
 function run(cmd: string, args: string[], timeoutMs = 2500): Promise<string | undefined> {

@@ -60,7 +60,7 @@ test("composeServerArgs: noMmap maps to --load-mode none, never the removed --no
 
 test("resolveKnobs: linux MoE gets CPU-MoE split, q8 KV, loopback, MTP, thread cap", () => {
   const model = { ...core.findModel("qwen3.8-27b-q4"), alias: "qwen3.8-27b-mtp-test", kind: "moe", mtp: true };
-  const knobs = core.resolveKnobs(LINUX_GPU, model, core.DEFAULT_ENGINE_CONFIG);
+  const knobs = core.resolveKnobs({ ...LINUX_GPU, vramGB: 16 }, model, core.DEFAULT_ENGINE_CONFIG);
   assert.equal(knobs.host, "127.0.0.1");
   assert.equal(knobs.nCpuMoe, 35);
   assert.equal(knobs.cacheTypeK, "q8_0");
@@ -87,7 +87,7 @@ test("resolveKnobs: mac has no CPU-MoE split and no thread pinning", () => {
 
 test("composeServerArgs: loopback, flash-attn, sampler, mmproj, n-cpu-moe, mtp", () => {
   const model = { ...core.findModel("qwen3.8-27b-q4"), alias: "qwen3.8-27b-mtp-test", kind: "moe", mtp: true };
-  const knobs = core.resolveKnobs(LINUX_GPU, model, core.DEFAULT_ENGINE_CONFIG);
+  const knobs = core.resolveKnobs({ ...LINUX_GPU, vramGB: 16 }, model, core.DEFAULT_ENGINE_CONFIG);
   const s = core.composeServerArgs("/m/model.gguf", "/m/mmproj.gguf", model, knobs).join(" ");
   assert.match(s, /--host 127\.0\.0\.1/);
   assert.match(s, /-fa on/);
@@ -257,4 +257,17 @@ test("copyReleaseFiles keeps relative library links valid after the download fol
   assert.equal(fs.readlinkSync(path.join(to, "libggml.so.1")), "libggml.so.1.2.0");
   assert.equal(fs.readFileSync(path.join(to, "libggml.so.1"), "utf8"), "lib");
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("resolveKnobs: a MoE model that fits the VRAM keeps its experts on the GPU", () => {
+  const coder = core.findModel("qwen3-coder-30b-a3b-q4");
+  assert.equal(core.resolveKnobs({ ...LINUX_GPU, vramGB: 31.9 }, coder, core.DEFAULT_ENGINE_CONFIG).nCpuMoe, 0);
+  assert.equal(core.resolveKnobs({ ...LINUX_GPU, vramGB: 15.9 }, coder, core.DEFAULT_ENGINE_CONFIG).nCpuMoe, 35);
+});
+
+test("parseNvidiaSmi adds up the VRAM of every GPU", () => {
+  const p = core.parseNvidiaSmi("NVIDIA GeForce RTX 5060 Ti, 16311\nNVIDIA GeForce RTX 5060 Ti, 16311\n");
+  assert.equal(p.vramGB, 31.9);
+  assert.equal(p.count, 2);
+  assert.equal(p.name, "2x NVIDIA GeForce RTX 5060 Ti");
 });
