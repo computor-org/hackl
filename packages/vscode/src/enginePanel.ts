@@ -16,6 +16,12 @@ export function registerEngine(context: vscode.ExtensionContext): void {
   controller.register();
 }
 
+// The chat view lists the models of the running server, so it must re-read them
+// whenever the managed server starts or stops.
+export function onEngineStatusChange(listener: () => void): void {
+  controller?.setStatusListener(listener);
+}
+
 export async function deactivateEngine(): Promise<void> {
   await controller?.dispose();
   controller = undefined;
@@ -31,6 +37,8 @@ class EngineController {
   private readonly output = vscode.window.createOutputChannel("Hackl Engine");
   private lease?: EngineSessionLease;
   private starting?: Promise<void>;
+  private statusListener: () => void = () => {};
+  private lastStatusText = "";
 
   constructor(private readonly context: vscode.ExtensionContext) {
     this.status.command = "hackl.toggleEngine";
@@ -56,6 +64,10 @@ class EngineController {
     // Inspect state on activation, but do not download or start a model until
     // chat, autocomplete, or the explicit start command needs the engine.
     void this.refresh();
+  }
+
+  setStatusListener(listener: () => void): void {
+    this.statusListener = listener;
   }
 
   async dispose(): Promise<void> {
@@ -153,11 +165,14 @@ class EngineController {
       }
     }
     const display = engineStatusDisplay(enabled, external, session);
+    const changed = display.text !== this.lastStatusText;
+    this.lastStatusText = display.text;
     this.status.text = display.text;
     this.status.tooltip = display.tooltip;
     this.status.command = enabled && !external && (!session || session.state === "stopped")
       ? "hackl.startEngine"
       : "hackl.toggleEngine";
+    if (changed) this.statusListener();
   }
 
   private setStarting(): void {

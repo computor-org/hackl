@@ -43,7 +43,7 @@ import { handleAnnotationReply, handleDeleteAnnotationThread, handleResolveAnnot
 import { readHacklConfig, hasUserConfigured } from "./config";
 import { resolveReviewTargets } from "./reviewTargets";
 import { registerAutocomplete } from "./autocomplete";
-import { deactivateEngine, ensureEngineReady, registerEngine } from "./enginePanel";
+import { deactivateEngine, ensureEngineReady, onEngineStatusChange, registerEngine } from "./enginePanel";
 import { clearTrustedEndpoints, isEndpointTrusted, trustEndpoint } from "./endpointTrust";
 import { classifyHacklConfigurationChange } from "./configurationChange";
 import { chatViewContainer, supportsSecondarySidebar } from "./viewLocation";
@@ -180,6 +180,7 @@ export function activate(context: vscode.ExtensionContext): HacklApi {
     basketBridge,
     () => resolveReviewTargets(basketService!),
   );
+  onEngineStatusChange(() => void chatViewProvider.postState());
   chatViewProvider.setBackendSetter(async (kind, model) => {
     if (kind === "codex") {
       if (!model) return;
