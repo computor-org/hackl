@@ -34,12 +34,12 @@ export async function runModelsCommand(removeAlias: string | undefined, installA
   const model = engine.listModels().find((entry) => entry.alias === alias);
   if (!model) throw new Error(`unknown model alias: ${alias}`);
   if (installAlias) {
-    if (model.present) {
-      out(`${alias} is already installed`);
-      return 0;
+    if (model.present) out(`${alias} is already installed`);
+    else out(`installed ${alias}: ${await engine.pull(alias, out)}`);
+    if (!engine.config().model) {
+      engine.setConfig((cfg) => { cfg.model = alias; });
+      out(`selected ${alias} for the next start`);
     }
-    const path = await engine.pull(alias, out);
-    out(`installed ${alias}: ${path}`);
     return 0;
   }
   if (!model.present) throw new Error(`${alias} is not installed`);

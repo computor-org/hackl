@@ -229,3 +229,32 @@ test("loadEngineConfig: HACKL_WORKFLOW selects the workflow and ignores unknown 
   assert.equal(core.loadEngineConfig({ XDG_CONFIG_HOME: dir, HACKL_WORKFLOW: "chat" }).workflow, undefined);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("selectModel starts an installed model instead of downloading the recommended one", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hackl-sel-"));
+  const env = { LLAMACPP_CACHE_ROOT: path.join(root, "cache"), XDG_CONFIG_HOME: path.join(root, "cfg") };
+  const manager = new core.EngineManager(env);
+  manager.probe = async () => ({ platform: "darwin", arch: "arm64", accelerator: "metal", totalRamGB: 32, cpuCount: 10 });
+  assert.equal((await manager.selectModel()).alias, "qwen4-35b-a3b-q4");
+  const coder = core.findModel("qwen2.5-coder-7b-q4");
+  fs.mkdirSync(core.modelCacheDir(coder, env), { recursive: true });
+  fs.writeFileSync(path.join(core.modelCacheDir(coder, env), "qwen2.5-coder-7b-instruct-q4_k_m.gguf"), "");
+  assert.equal((await manager.selectModel()).alias, "qwen2.5-coder-7b-q4");
+  assert.equal((await manager.selectModel("qwen3.5-9b-q4")).alias, "qwen3.5-9b-q4");
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("copyReleaseFiles keeps relative library links valid after the download folder is gone", { skip: process.platform === "win32" }, () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hackl-copy-"));
+  const from = path.join(root, ".download", "llama");
+  const to = path.join(root, "b1");
+  fs.mkdirSync(from, { recursive: true });
+  fs.mkdirSync(to);
+  fs.writeFileSync(path.join(from, "libggml.so.1.2.0"), "lib");
+  fs.symlinkSync("libggml.so.1.2.0", path.join(from, "libggml.so.1"));
+  core.copyReleaseFiles(from, to);
+  fs.rmSync(path.join(root, ".download"), { recursive: true });
+  assert.equal(fs.readlinkSync(path.join(to, "libggml.so.1")), "libggml.so.1.2.0");
+  assert.equal(fs.readFileSync(path.join(to, "libggml.so.1"), "utf8"), "lib");
+  fs.rmSync(root, { recursive: true, force: true });
+});

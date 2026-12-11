@@ -137,14 +137,25 @@ export class EngineManager {
     });
   }
 
-  private async resolveModel(alias?: string): Promise<ModelOption> {
+  async selectModel(alias?: string): Promise<ModelOption> {
     const wanted = alias ?? this.config().model;
     if (wanted) {
       const model = findModel(wanted);
       if (!model) throw new Error(`unknown model alias: ${wanted}`);
       return model;
     }
-    return (await this.recommend()).primary;
+    const rec = await this.recommend();
+    const recommended = rec.primary;
+    if (this.isInstalled(recommended)) return recommended;
+    // An installed model starts at once, while the recommended one may be a long
+    // download the user never asked for.
+    const installed = MODEL_CATALOG.filter((m) => m.fim && m.recommendedRamGB <= rec.budgetGB
+      && (!this.usesOmlx() || m.mlx) && this.isInstalled(m));
+    return installed.sort((a, b) => b.recommendedRamGB - a.recommendedRamGB)[0] ?? recommended;
+  }
+
+  private isInstalled(model: ModelOption): boolean {
+    return this.usesOmlx() ? mlxPresent(model, this.env) : isPresent(model, this.env);
   }
 
   async start(args: StartArgs = {}): Promise<EngineState> {
@@ -156,7 +167,7 @@ export class EngineManager {
     if (current.state === "running-managed") {
       return readEngineState(this.env)!;
     }
-    const model = await this.resolveModel(args.alias);
+    const model = await this.selectModel(args.alias);
     if (this.usesOmlx()) return this.startOmlx(model, args, log);
     const server = await this.ensureServer(log, args.allowDownload ?? true);
     const cfg = this.config();
