@@ -140,6 +140,14 @@ Current context target kinds are:
 - `commit`
 - `markdown-section`
 
+`replace_text` first looks for the exact text. If that fails, it compares
+whole lines ignoring trailing spaces, then a constant indentation shift (and
+re-indents `new_text`), then curly quotes and dashes, and finally strips
+`read_file` line numbers copied into the hunk. Each step needs a unique match,
+and the result names the step used. A miss quotes the closest file lines.
+`create_file` with `"overwrite": true` rewrites an existing file of at most 400
+lines, unless the content elides code.
+
 Tool paths are constrained to real workspace paths after symlink resolution.
 File reads and searches skip binary files and files over the tool size limit.
 Tool results are returned as `HACKL_TOOL_RESULT` user messages. The history

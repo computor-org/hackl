@@ -27,6 +27,7 @@ export interface SandboxHost {
   tmpdir: string;
   homedir: string;
   exists(file: string): boolean;
+  isDirectory?(file: string): boolean;
 }
 
 export const NODE_SANDBOX_HOST: SandboxHost = {
@@ -34,7 +35,32 @@ export const NODE_SANDBOX_HOST: SandboxHost = {
   tmpdir: os.tmpdir(),
   homedir: os.homedir(),
   exists: (file) => fs.existsSync(file),
+  isDirectory: (file) => { try { return fs.statSync(file).isDirectory(); } catch { return false; } },
 };
+
+// Credentials a sandboxed command never reads. Reads stay open otherwise, and
+// with the network on, a build script the model wrote could send these out.
+const SECRET_PATHS = [
+  ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".netrc", ".git-credentials", ".npmrc", ".pypirc",
+  ".config/gh", ".config/gcloud", ".config/hackl",
+];
+// Workspace paths a sandboxed command never writes: git hooks and config run
+// later outside the sandbox, and editor and Hackl settings change what runs.
+const PROTECTED_PATHS = [".git/hooks", ".git/config", ".hackl", ".vscode"];
+
+export interface SandboxLimits {
+  hidden: { path: string; directory: boolean }[];
+  readOnly: string[];
+}
+
+export function sandboxLimits(cwd: string, host: SandboxHost): SandboxLimits {
+  const isDirectory = host.isDirectory ?? (() => true);
+  const hidden = SECRET_PATHS.map((entry) => path.join(host.homedir, entry))
+    .filter((file) => host.exists(file))
+    .map((file) => ({ path: file, directory: isDirectory(file) }));
+  const readOnly = PROTECTED_PATHS.map((entry) => path.join(cwd, entry)).filter((file) => host.exists(file));
+  return { hidden, readOnly };
+}
 
 export interface SandboxedCommand {
   command: string;
@@ -68,11 +94,12 @@ export function sandboxCommand(
     return { command: prefix[0], args: [...prefix.slice(1), ...argv], shell: false, label: `wrapper ${prefix[0]}` };
   }
   const writable = writablePaths(cwd, config, host);
+  const limits = sandboxLimits(cwd, host);
   if (mode === "bwrap") {
     const bwrap = BWRAP_CANDIDATES.find((file) => host.exists(file)) ?? "bwrap";
-    return { command: bwrap, args: [...bwrapArgs(cwd, writable, config.network !== false), ...argv], shell: false, label: "bwrap" };
+    return { command: bwrap, args: [...bwrapArgs(cwd, writable, config.network !== false, limits), ...argv], shell: false, label: "bwrap" };
   }
-  const profile = seatbeltProfile(writable, config.network !== false);
+  const profile = seatbeltProfile(writable, config.network !== false, limits);
   return { command: SANDBOX_EXEC, args: ["-p", profile, ...argv], shell: false, label: "seatbelt" };
 }
 
@@ -98,9 +125,12 @@ function writablePaths(cwd: string, config: SandboxConfig, host: SandboxHost): s
 // The root is bound read-only and the writable paths again on top, at their real
 // absolute paths and under the same uid, so file ownership and paths in compiler
 // output match the host.
-export function bwrapArgs(cwd: string, writable: string[], network: boolean): string[] {
+export function bwrapArgs(cwd: string, writable: string[], network: boolean, limits: SandboxLimits = NO_LIMITS): string[] {
   const args = ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"];
   for (const dir of writable) args.push("--bind", dir, dir);
+  // After the writable binds, so these win inside the workspace.
+  for (const file of limits.readOnly) args.push("--ro-bind", file, file);
+  for (const entry of limits.hidden) args.push(...(entry.directory ? ["--tmpfs", entry.path] : ["--ro-bind", "/dev/null", entry.path]));
   if (!network) args.push("--unshare-net");
   args.push("--die-with-parent", "--chdir", cwd, "--");
   return args;
@@ -108,7 +138,9 @@ export function bwrapArgs(cwd: string, writable: string[], network: boolean): st
 
 // Seatbelt applies the last matching rule, so the write grants follow the
 // blanket write denial.
-export function seatbeltProfile(writable: string[], network: boolean): string {
+const NO_LIMITS: SandboxLimits = { hidden: [], readOnly: [] };
+
+export function seatbeltProfile(writable: string[], network: boolean, limits: SandboxLimits = NO_LIMITS): string {
   const lines = [
     "(version 1)",
     "(allow default)",
@@ -118,6 +150,8 @@ export function seatbeltProfile(writable: string[], network: boolean): string {
   for (const dir of writable) {
     for (const variant of macosAliases(dir)) lines.push(`(allow file-write* (subpath ${sbplString(variant)}))`);
   }
+  for (const file of limits.readOnly) lines.push(`(deny file-write* (subpath ${sbplString(file)}))`);
+  for (const entry of limits.hidden) lines.push(`(deny file-read* file-write* (${entry.directory ? "subpath" : "literal"} ${sbplString(entry.path)}))`);
   if (!network) {
     lines.push("(deny network*)");
     lines.push("(allow network* (remote unix-socket))");

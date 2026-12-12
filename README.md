@@ -84,6 +84,15 @@ On Linux and inside WSL2 install bubblewrap first (`apt install bubblewrap`);
 like on Linux, and its managed llama.cpp uses the CUDA build there and on any
 NVIDIA machine whose driver supports CUDA 12.8 or later.
 
+Inside the workspace, `.git/hooks`, `.git/config`, `.hackl` and `.vscode` stay
+read-only, because hooks and editor settings run later outside the sandbox.
+Credentials are hidden: `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.azure`, `~/.kube`,
+`~/.docker`, `~/.netrc`, `~/.git-credentials`, `~/.npmrc`, `~/.pypirc`,
+`~/.config/gh`, `~/.config/gcloud` and `~/.config/hackl`. When a command fails
+with a permission error inside the sandbox, as `git push` over SSH does, Hackl
+asks once whether to run it again without the sandbox. `--yes` never approves
+that.
+
 The network stays reachable unless `network` is `false`. `wrapper` runs every
 command through a configured prefix instead, for example WSL2 from Windows or an
 Incus container:

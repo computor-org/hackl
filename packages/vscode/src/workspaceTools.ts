@@ -8,7 +8,11 @@ import {
   createNodeWorkspaceHost,
   formatDirectoryListing,
   applyTextEdits,
+  editSummary,
+  locateEdit,
+  overwriteRefusal,
   textEditsOf,
+  fileExistsMessage,
 } from "@hackl/core";
 import type {
   WorkspaceToolHost,
@@ -159,25 +163,30 @@ async function vscodeReplaceText(vscode: typeof vscodeTypes, request: ReplaceTex
     const document = await vscode.workspace.openTextDocument(uri);
     const edits = textEditsOf(request);
     const edit = new vscode.WorkspaceEdit();
+    const original = document.getText();
+    let kinds: Parameters<typeof editSummary>[1];
     if (edits.length === 1) {
-      const range = uniqueVsCodeTextRange(vscode, document, request.old_text);
-      if (!range) {
-        return { ok: false, content: "old_text must match exactly once in the file." };
+      const found = locateEdit(original, edits[0]);
+      if (!found.ok) {
+        const miss = applyTextEdits(original, edits);
+        return { ok: false, content: miss.ok ? "old_text did not match." : miss.error };
       }
-      edit.replace(uri, range, request.new_text);
+      const { start, end, replacement, kind } = found.located;
+      edit.replace(uri, new vscode.Range(document.positionAt(start), document.positionAt(end)), replacement);
+      kinds = [kind];
     } else {
       // All hunks become one edit of the whole document, so one undo reverts them.
-      const result = applyTextEdits(document.getText(), edits);
+      const result = applyTextEdits(original, edits);
       if (!result.ok) return { ok: false, content: result.error };
-      const whole = new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length));
-      edit.replace(uri, whole, result.text);
+      edit.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(original.length)), result.text);
+      kinds = result.kinds;
     }
     const applied = await vscode.workspace.applyEdit(edit);
     if (!applied) {
       return { ok: false, content: "VS Code rejected the workspace edit." };
     }
     await document.save();
-    return { ok: true, content: edits.length > 1 ? `Applied ${edits.length} edits in ${request.path}.` : `Replaced text in ${request.path}.` };
+    return { ok: true, content: editSummary(request.path, kinds) };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return { ok: false, content: message };
@@ -266,12 +275,12 @@ async function vscodeCreateFile(vscode: typeof vscodeTypes, request: CreateFileR
   if (!resolved) {
     return { ok: false, content: OUTSIDE_WORKSPACE };
   }
-  if (resolved.exists) {
-    return { ok: false, content: `File already exists: ${request.path}` };
-  }
   const bytes = Buffer.byteLength(request.content, "utf8");
   if (bytes > MAX_TOOL_FILE_BYTES) {
     return { ok: false, content: `File is too large for Hackl tools (${bytes} bytes, max ${MAX_TOOL_FILE_BYTES}).` };
+  }
+  if (resolved.exists) {
+    return request.overwrite ? vscodeOverwriteFile(vscode, resolved.uri, request) : { ok: false, content: fileExistsMessage(request.path) };
   }
 
   try {
@@ -287,6 +296,24 @@ async function vscodeCreateFile(vscode: typeof vscodeTypes, request: CreateFileR
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return { ok: false, content: message };
+  }
+}
+
+// A whole-document edit keeps the rewrite in VS Code's undo stack.
+async function vscodeOverwriteFile(vscode: typeof vscodeTypes, uri: vscodeTypes.Uri, request: CreateFileRequest): Promise<ToolResult> {
+  try {
+    const guard = await validateVsCodeTextFile(uri.fsPath);
+    if (!guard.ok) return guard;
+    const document = await vscode.workspace.openTextDocument(uri);
+    const refusal = overwriteRefusal(request.path, document.getText(), request.content);
+    if (refusal) return { ok: false, content: refusal };
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), request.content);
+    if (!await vscode.workspace.applyEdit(edit)) return { ok: false, content: "VS Code rejected the workspace edit." };
+    await document.save();
+    return { ok: true, content: `Rewrote ${request.path}.` };
+  } catch (error) {
+    return { ok: false, content: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -324,19 +351,6 @@ async function addVsCodeTextMatches(
       return;
     }
   }
-}
-
-function uniqueVsCodeTextRange(
-  vscode: typeof vscodeTypes,
-  document: vscodeTypes.TextDocument,
-  oldText: string,
-): vscodeTypes.Range | undefined {
-  const text = document.getText();
-  const first = text.indexOf(oldText);
-  if (first < 0 || text.indexOf(oldText, first + oldText.length) >= 0) {
-    return undefined;
-  }
-  return new vscode.Range(document.positionAt(first), document.positionAt(first + oldText.length));
 }
 
 function createSearchMatcher(query: string): (text: string) => boolean {

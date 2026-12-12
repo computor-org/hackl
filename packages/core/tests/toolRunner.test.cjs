@@ -143,3 +143,40 @@ test("a command that outlives its timeout is killed and reported", async () => {
   assert.deepEqual(result, { ok: false, content: "Command timed out." });
   assert.equal(child.killed, true);
 });
+
+test("a command the sandbox stopped may run once outside it after the user agrees", async () => {
+  const calls = [];
+  const prompts = [];
+  const { run } = runner({
+    sandbox: { mode: "bwrap" },
+    sandboxHost: { platform: "linux", tmpdir: "/tmp", homedir: "/nonexistent", exists: (file) => file === "/usr/bin/bwrap" || file === "/tmp" },
+    requestApproval: async (prompt) => { prompts.push(prompt); return prompt.unsandboxed ? true : { approved: true, scope: "once" }; },
+    spawnImpl: (cmd, args) => {
+      calls.push(cmd);
+      return cmd === "/usr/bin/bwrap"
+        ? childStub([["stderr", "git@github.com: Permission denied (publickey).\n"]], 128)
+        : childStub([["stdout", "pushed\n"]], 0);
+    },
+  });
+
+  const result = await run({ name: "run_command", cmd: "git", args: ["push"] });
+
+  assert.deepEqual(calls, ["/usr/bin/bwrap", "git"]);
+  assert.equal(prompts.at(-1).title, "Run without the sandbox?");
+  assert.equal(result.ok, true);
+  assert.match(result.content, /^exit 0 \(no sandbox\)/);
+});
+
+test("a missing program is not mistaken for a sandbox denial", async () => {
+  const prompts = [];
+  const { run } = runner({
+    sandbox: { mode: "bwrap" },
+    sandboxHost: { platform: "linux", tmpdir: "/tmp", homedir: "/nonexistent", exists: (file) => file === "/usr/bin/bwrap" || file === "/tmp" },
+    requestApproval: async (prompt) => { prompts.push(prompt); return true; },
+    spawnImpl: () => childStub([["stderr", "bwrap: execvp frob: No such file or directory\n"]], 127),
+  });
+
+  await run({ name: "run_command", cmd: "frob" });
+
+  assert.equal(prompts.some((prompt) => prompt.unsandboxed), false);
+});

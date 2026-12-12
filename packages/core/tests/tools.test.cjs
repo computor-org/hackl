@@ -396,10 +396,10 @@ test("replace_text accepts several hunks and applies them all or none", () => {
   const request = parseToolRequest('HACKL_TOOL {"name":"replace_text","path":"a.ts","edits":[{"old_text":"one","new_text":"1"},{"old_text":"two","new_text":"2"}]}');
   assert.equal(request.edits.length, 2);
   assert.equal(request.old_text, "one");
-  assert.deepEqual(applyTextEdits("one two three", request.edits), { ok: true, text: "1 2 three" });
+  assert.deepEqual(applyTextEdits("one two three", request.edits), { ok: true, text: "1 2 three", kinds: ["exact", "exact"] });
   const failed = applyTextEdits("one two two", request.edits);
   assert.equal(failed.ok, false);
-  assert.match(failed.error, /Edit 2 of 2: .*several matches.*Nothing was changed/);
+  assert.match(failed.error, /Edit 2 of 2: old_text matches several places.*Nothing was changed/);
   assert.equal(parseToolRequest('HACKL_TOOL {"name":"replace_text","path":"a.ts","edits":[{"old_text":"","new_text":"x"}]}'), undefined);
 });
 

@@ -12,7 +12,7 @@ export interface ApproverOptions {
 export function createApprover(options: ApproverOptions): (request: ApprovalRequest) => Promise<ApprovalAnswer> {
   return async (request) => {
     if (options.autoApprove) {
-      return true;
+      return request.unsandboxed !== true;
     }
     if (!options.ask) {
       return false;

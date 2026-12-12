@@ -1,4 +1,7 @@
 import { foreignToolJson } from "./foreignToolCalls";
+import type { TextEdit } from "./textEdits";
+
+export { applyTextEdits, editSummary, locateEdit, overwriteRefusal, type TextEdit } from "./textEdits";
 
 export type ToolRequest =
   | ReadFileRequest
@@ -12,11 +15,6 @@ export interface ReadFileRequest {
   path: string;
   start_line?: number;
   end_line?: number;
-}
-
-export interface TextEdit {
-  old_text: string;
-  new_text: string;
 }
 
 export interface ReplaceTextRequest {
@@ -33,26 +31,12 @@ export function textEditsOf(request: ReplaceTextRequest): TextEdit[] {
   return request.edits?.length ? request.edits : [{ old_text: request.old_text, new_text: request.new_text }];
 }
 
-// Each old_text must match exactly once in the text as left by the hunks before
-// it; the first failure leaves the file untouched.
-export function applyTextEdits(text: string, edits: TextEdit[]): { ok: true; text: string } | { ok: false; error: string } {
-  let current = text;
-  for (let i = 0; i < edits.length; i++) {
-    const { old_text: oldText, new_text: newText } = edits[i];
-    const first = current.indexOf(oldText);
-    if (first < 0 || current.indexOf(oldText, first + oldText.length) >= 0) {
-      const which = edits.length > 1 ? `Edit ${i + 1} of ${edits.length}: ` : "";
-      return { ok: false, error: `${which}old_text must match exactly once in the file${first < 0 ? " (no match)" : " (several matches)"}. Nothing was changed.` };
-    }
-    current = current.slice(0, first) + newText + current.slice(first + oldText.length);
-  }
-  return { ok: true, text: current };
-}
-
 export interface CreateFileRequest {
   name: "create_file";
   path: string;
   content: string;
+  // Replace an existing small file whole.
+  overwrite?: boolean;
 }
 
 export interface SearchFilesRequest {
@@ -96,7 +80,7 @@ export const EDIT_TOOL_INSTRUCTIONS = [
   'HACKL_TOOL {"name":"replace_text","path":"X","old_text":"exact old text","new_text":"replacement text"}',
   "replace_text must use a unique exact old_text. New file? create_file writes it whole:",
   'HACKL_TOOL {"name":"create_file","path":"new.py","content":"full text of the new file"}',
-  "create_file fails if the file exists and makes missing parent folders. Wait for HACKL_TOOL_RESULT before continuing.",
+  "create_file makes missing parent folders. To rewrite most of an existing small file, add \"overwrite\":true. Wait for HACKL_TOOL_RESULT before continuing.",
 ].join("\n");
 
 export const WORK_TOOL_INSTRUCTIONS = [
@@ -107,7 +91,7 @@ export const WORK_TOOL_INSTRUCTIONS = [
   'HACKL_TOOL {"name":"read_file","path":"X","start_line":1,"end_line":120}',
   "To edit, reply ONLY:",
   'HACKL_TOOL {"name":"replace_text","path":"X","old_text":"exact old text","new_text":"replacement text"}',
-  "New file? create_file writes it whole, parent folders included, never overwriting:",
+  "New file? create_file writes it whole, parent folders included. Rewriting most of a small file? Add \"overwrite\":true:",
   'HACKL_TOOL {"name":"create_file","path":"new.py","content":"full text of the new file"}',
   "replace_text must use a unique exact old_text; several changes in one file go in one call as \"edits\":[{\"old_text\":...,\"new_text\":...}].",
   "No shell commands. Stop when done and summarize changed files plus verification still needed.",
@@ -121,7 +105,7 @@ export const AGENT_TOOL_INSTRUCTIONS = [
   'HACKL_TOOL {"name":"read_file","path":"X","start_line":1,"end_line":120}',
   "To edit, reply ONLY:",
   'HACKL_TOOL {"name":"replace_text","path":"X","old_text":"exact old text","new_text":"replacement text"}',
-  "New file? create_file writes it whole, parent folders included, never overwriting:",
+  "New file? create_file writes it whole, parent folders included. Rewriting most of a small file? Add \"overwrite\":true:",
   'HACKL_TOOL {"name":"create_file","path":"new.py","content":"full text of the new file"}',
   "Several changes in one file go in one replace_text call as \"edits\":[{\"old_text\":...,\"new_text\":...}].",
   "To run a check, reply ONLY:",
@@ -138,7 +122,7 @@ export const YOLO_TOOL_INSTRUCTIONS = [
   'HACKL_TOOL {"name":"read_file","path":"X","start_line":1,"end_line":120}',
   "To edit, reply ONLY:",
   'HACKL_TOOL {"name":"replace_text","path":"X","old_text":"exact old text","new_text":"replacement text"}',
-  "New file? create_file writes it whole, parent folders included, never overwriting:",
+  "New file? create_file writes it whole, parent folders included. Rewriting most of a small file? Add \"overwrite\":true:",
   'HACKL_TOOL {"name":"create_file","path":"new.py","content":"full text of the new file"}',
   "Several changes in one file go in one replace_text call as \"edits\":[{\"old_text\":...,\"new_text\":...}].",
   "To run any command, reply ONLY:",
@@ -315,7 +299,7 @@ function parseCreateFileRequest(payload: Record<string, unknown>): CreateFileReq
   if (content === undefined) {
     return undefined;
   }
-  return { name: "create_file", path, content };
+  return payload.overwrite === true ? { name: "create_file", path, content, overwrite: true } : { name: "create_file", path, content };
 }
 
 function parseReplaceTextRequest(payload: Record<string, unknown>, path: string): ReplaceTextRequest | undefined {

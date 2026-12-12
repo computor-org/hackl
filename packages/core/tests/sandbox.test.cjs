@@ -67,3 +67,26 @@ test(`native sandbox (${native}) blocks outbound connections when the network is
     fs.rmSync(work, { recursive: true, force: true });
   }
 });
+
+test(`native sandbox (${native}) keeps git hooks read-only and credentials unreadable`, { skip: native === "off" }, () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "hackl-sb-"));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "hackl-home-"));
+  try {
+    fs.mkdirSync(path.join(work, ".git", "hooks"), { recursive: true });
+    fs.mkdirSync(path.join(home, ".ssh"));
+    fs.writeFileSync(path.join(home, ".ssh", "id_ed25519"), "SECRET");
+    fs.writeFileSync(path.join(home, ".netrc"), "machine x password SECRET");
+    const host = { ...NODE_SANDBOX_HOST, homedir: home };
+    const sh = (line) => {
+      const wrapped = sandboxCommand(line, [], true, work, { mode: "auto" }, host);
+      return spawnSync(wrapped.command, wrapped.args, { cwd: work, encoding: "utf8", timeout: 20000 });
+    };
+    assert.notEqual(sh("echo evil > .git/hooks/pre-commit").status, 0);
+    assert.equal(fs.existsSync(path.join(work, ".git", "hooks", "pre-commit")), false);
+    assert.equal(sh("echo fine > .git/HEAD.test").status, 0);
+    assert.doesNotMatch(sh(`cat ${home}/.ssh/id_ed25519 ${home}/.netrc`).stdout, /SECRET/);
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
