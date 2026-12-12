@@ -24,34 +24,20 @@ text here and in the copied file's header.
 
 ## Bundled runtime dependencies
 
-The CLI (`packages/cli/dist/index.js`) and VS Code extension
-(`packages/vscode/dist/extension.js`, plus its engine host) are esbuild bundles.
-Hackl's MCP client and WebSocket server are its own code, so the Node side has no
-third-party runtime dependency. The CLI embeds the browser WebUI, which inlines
-these packages to render Markdown and formulas:
+The `hackl` program is built from Go's standard library alone (BSD-3-Clause,
+Copyright (c) 2009 The Go Authors); its binaries include the Go runtime. It
+embeds the web UI in `web/`, which loads these files from `web/vendor`, shipped
+unchanged as the packages publish them:
 
 | Package | Version | License | Copyright |
 | --- | --- | --- | --- |
-| `markdown-it` | 15.0.3 | MIT | Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin |
-| `linkify-it` | 6.1.0 | MIT | Copyright (c) 2015 Vitaly Puzrin |
-| `mdurl` | 2.1.0 | MIT | Copyright (c) 2015 Vitaly Puzrin, Alex Kocharin |
-| `uc.micro` | 3.0.0 | MIT | Copyright Mathias Bynens |
-| `punycode.js` | 2.3.1 | MIT | Copyright Mathias Bynens |
-| `entities` | 8.1.0 | BSD-2-Clause | Copyright (c) Felix Böhm |
+| `markdown-it` (browser build, which inlines `linkify-it`, `mdurl`, `uc.micro`, `punycode.js` and `entities`) | 15.0.3 | MIT; `entities` BSD-2-Clause | Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin; `entities` Copyright (c) Felix Böhm |
 | `katex` | 0.19.0 | MIT | Copyright (c) 2013-2020 Khan Academy and other contributors |
 
-The MIT and BSD-2-Clause license texts are reproduced under
-[License texts](#license-texts).
-
-## Desktop application
-
-The desktop app (`@hackl/desktop`) is an Electron shell. Its main process is an
-esbuild bundle that inlines `@hackl/server` and the WebUI packages listed above,
-and `electron` is provided by the runtime, not bundled by esbuild. The packaged binary embeds
-Electron (MIT) and Chromium, which ship their own component license manifest
-(`LICENSES.chromium.html`) inside the app. Electron and electron-builder are
-build-time tools resolved only by the desktop release job; they are not part of
-the npm install for the other packages.
+Their license texts ship in `web/vendor/LICENSES.txt` and are reproduced under
+[License texts](#license-texts). The VS Code extension (`packages/vscode/dist/extension.js`)
+is an esbuild bundle of its own code with no third-party runtime package, and
+its VSIX carries the `hackl` binary for its platform.
 
 ## Managed llama.cpp engine (downloaded on request, not bundled)
 
@@ -99,11 +85,12 @@ Regenerated from the locked packages with `npm ci && npm run sync:vendor -w hack
 
 ## Development tooling
 
-These tools build, test, and package Hackl. They are not bundled into the CLI
-or the VSIX.
+These tools build, test, and package Hackl. They are not bundled into the
+`hackl` program or the VSIX.
 
-- `esbuild` 0.24.2, MIT
-- `typescript` 5.9.3, Apache-2.0
+- Go toolchain, BSD-3-Clause
+- `esbuild`, MIT
+- `typescript`, Apache-2.0
 - `@types/node`, `@types/vscode`, MIT
 - `@vscode/vsce`, `@vscode/test-electron`, MIT
 - `@playwright/test` 1.60.0, Apache-2.0 (webview UI smoke testing)
