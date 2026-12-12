@@ -92,6 +92,7 @@ type Host struct {
 	// restarts records when a crashed server was started again.
 	restarts   []time.Time
 	restarting bool
+	closing    bool
 }
 
 // maxRestarts within restartWindow bound the restarts of a server that keeps
@@ -152,8 +153,10 @@ func (h *Host) Done() <-chan struct{} { return h.closed }
 // Close stops the model if this host started it, and the socket.
 func (h *Host) Close() {
 	h.closeOnce.Do(func() {
+		// The watch loop must not take the server it sees stop for a crash.
 		h.mu.Lock()
 		owns := h.ownsEngine
+		h.ownsEngine, h.closing = false, true
 		h.mu.Unlock()
 		if owns {
 			StopAndWait(5 * time.Second)
@@ -552,7 +555,7 @@ func call(ctx context.Context, r request, log func(string)) (*SessionStatus, err
 // a running agent turn retries its request and continues.
 func (h *Host) reviveEngine(now time.Time) {
 	h.mu.Lock()
-	if !h.ownsEngine || h.starting != nil || h.restarting {
+	if !h.ownsEngine || h.closing || h.starting != nil || h.restarting {
 		h.mu.Unlock()
 		return
 	}
@@ -586,6 +589,12 @@ func (h *Host) reviveEngine(now time.Time) {
 	h.mu.Unlock()
 	go func() {
 		defer func() { h.mu.Lock(); h.restarting = false; h.mu.Unlock() }()
+		h.mu.Lock()
+		closing := h.closing
+		h.mu.Unlock()
+		if closing {
+			return
+		}
 		Stop()
 		log(fmt.Sprintf("the inference server for %s exited unexpectedly; starting it again", st.Alias))
 		if err := h.ensureEngine(context.Background(), st.Alias, log); err != nil {
