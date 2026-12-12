@@ -27,6 +27,20 @@ test("replace_text applies one exact workspace edit and saves", async () => {
   });
 });
 
+test("replace_text reports errors the language server finds after the edit, not older ones", async () => {
+  const project = makeProject("const x = 1;\n");
+  const document = documentStub(path.join(project, "src/a.ts"), "const x = 1;\n");
+  const old = { message: "unused import", severity: 0, range: { start: { line: 4 } } };
+  document.errorsBefore = [old];
+  document.errorsAfter = [old, { message: "Cannot find name 'y'.", severity: 0, range: { start: { line: 0 } } }];
+  await withVscodeStub(vscodeStub(project, document, []), async () => {
+    const { createWorkspaceToolRunner } = freshWorkspaceTools();
+    const runTool = createWorkspaceToolRunner({ maxFileChars: 1000, allowEdits: true, requestApproval: async () => true });
+    const result = await runTool({ name: "replace_text", path: "src/a.ts", old_text: "1", new_text: "y" });
+    assert.equal(result.content, "Replaced text in src/a.ts.\nNew errors after this edit:\n1: Cannot find name 'y'.");
+  });
+});
+
 test("replace_text rejects missing or repeated old text", async () => {
   const project = makeProject("x\nx\n");
   const applied = [];
@@ -107,6 +121,15 @@ function vscodeStub(root, document, applied) {
     Uri: { file: (fsPath) => ({ scheme: "file", fsPath }) },
     Range,
     WorkspaceEdit,
+    DiagnosticSeverity: { Error: 0, Warning: 1 },
+    languages: {
+      // The stub language server reports document.errors once the edit is saved.
+      getDiagnostics: () => (document.saved ? document.errorsAfter ?? [] : document.errorsBefore ?? []),
+      onDidChangeDiagnostics: (listener) => {
+        setImmediate(() => listener({ uris: [document.uri ?? { toString: () => "" }] }));
+        return { dispose() {} };
+      },
+    },
     workspace: {
       workspaceFolders: [{ uri: { fsPath: root } }],
       textDocuments: [document],

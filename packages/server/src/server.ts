@@ -1,7 +1,7 @@
 import * as http from "node:http";
 import * as crypto from "node:crypto";
 import { acceptUpgrade, OPEN, type WebSocketConnection } from "./websocket";
-import { runHacklPrompt, historyMessages, displayHistory, createNodeWorkspaceHost, EngineManager, queryEngineSession } from "@hackl/core";
+import { runHacklPrompt, historyMessages, displayHistory, undoLastTurn, createNodeWorkspaceHost, EngineManager, queryEngineSession } from "@hackl/core";
 import type {
   ChatBackend,
   McpManager,
@@ -211,6 +211,12 @@ function handleConnection(ws: WebSocketConnection, ctx: ConnectionContext): void
   const runPrompt = async (prompt: string, mode: PromptMode): Promise<void> => {
     if (controller) {
       send({ type: "error", message: "A turn is already running. Cancel it before sending another prompt." });
+      return;
+    }
+    if (prompt.trim() === "/undo") {
+      const root = ctx.workspace.root();
+      const result = root ? await undoLastTurn(root) : { ok: false, message: "No workspace is open." };
+      send(result.ok ? { type: "done", content: result.message } : { type: "error", message: result.message });
       return;
     }
     if (mode === "yolo" && !ctx.allowYolo) {

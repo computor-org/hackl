@@ -1,3 +1,4 @@
+import { createCheckpointStore } from "./checkpoints";
 import { privatePathFor, privateWorkspaceRefusal } from "./privacy";
 import { normalizeApproval, type ApprovalAnswer } from "./commandApprovals";
 import type { ApprovalPrompt } from "./toolRunner";
@@ -90,6 +91,9 @@ function permissionsForMode(mode: PromptMode): ModePermissions {
 // Run one agent turn. The shared orchestrator used by every frontend: it builds
 // the prompt (with the MCP tool catalog), wires built-in + MCP tools through one
 // approval gate, drives the tool loop, and streams events to onEvent.
+// Tools that may change files; the turn's checkpoint is taken before the first.
+const CHANGING_TOOLS = new Set(["replace_text", "create_file", "run_command"]);
+
 export async function runHacklPrompt(
   deps: SessionDeps,
   input: PromptInput,
@@ -115,10 +119,15 @@ export async function runHacklPrompt(
     signal: input.signal,
     sandbox: deps.config.sandbox,
   });
+  const checkpoints = createCheckpointStore(deps.workspace.root(), input.prompt);
+  const recordingRunTool = async (request: ToolRequest): Promise<ToolResult> => {
+    if (CHANGING_TOOLS.has(request.name) && permissions.allowEdits) await checkpoints.beforeChange();
+    return runTool(request);
+  };
   const orientation = await collectWorkspaceOrientation(input, runTool, onEvent);
   const toolRunner = orientation?.ok
-    ? cacheWorkspaceOrientation(orientation.content, runTool)
-    : runTool;
+    ? cacheWorkspaceOrientation(orientation.content, recordingRunTool)
+    : recordingRunTool;
   const instructions = await readProjectInstructions(deps.workspace);
   const contextText = renderWorkspaceContext(input.contextText, deps.workspace.root(), orientation, instructions);
 

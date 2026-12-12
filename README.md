@@ -123,6 +123,15 @@ installs, paths outside the workspace) ask with a warning. Shell operators
 (`&&`, `|`, `>`) need Yolo mode, because Agent mode starts commands without a
 shell.
 
+### Undo
+
+Before an agent turn first changes the workspace, Hackl records its files in a
+separate Git directory under `~/.local/state/hackl` (or the runtime directory).
+`/undo` in the CLI, the VS Code chat or the web UI restores the files the last
+turn changed and removes the files it created. Your own repository, index and
+history are never touched, files your `.gitignore` excludes are not recorded,
+and edits you made after that turn are rolled back with it.
+
 ### Private folders
 
 A workspace under one of the `privatePaths` works only with a local model. With

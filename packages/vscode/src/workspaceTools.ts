@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import type * as vscodeTypes from "vscode";
 import { getVscode } from "./vscodeShim";
+import { errorKeys, newErrorsReport } from "./editDiagnostics";
 import {
   createWorkspaceToolRunner as coreCreateWorkspaceToolRunner,
   createNodeWorkspaceHost,
@@ -164,6 +165,7 @@ async function vscodeReplaceText(vscode: typeof vscodeTypes, request: ReplaceTex
     const edits = textEditsOf(request);
     const edit = new vscode.WorkspaceEdit();
     const original = document.getText();
+    const errorsBefore = errorKeys(vscode, uri);
     let kinds: Parameters<typeof editSummary>[1];
     if (edits.length === 1) {
       const found = locateEdit(original, edits[0]);
@@ -186,7 +188,7 @@ async function vscodeReplaceText(vscode: typeof vscodeTypes, request: ReplaceTex
       return { ok: false, content: "VS Code rejected the workspace edit." };
     }
     await document.save();
-    return { ok: true, content: editSummary(request.path, kinds) };
+    return { ok: true, content: editSummary(request.path, kinds) + await newErrorsReport(vscode, uri, errorsBefore) };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return { ok: false, content: message };
@@ -307,11 +309,12 @@ async function vscodeOverwriteFile(vscode: typeof vscodeTypes, uri: vscodeTypes.
     const document = await vscode.workspace.openTextDocument(uri);
     const refusal = overwriteRefusal(request.path, document.getText(), request.content);
     if (refusal) return { ok: false, content: refusal };
+    const errorsBefore = errorKeys(vscode, uri);
     const edit = new vscode.WorkspaceEdit();
     edit.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), request.content);
     if (!await vscode.workspace.applyEdit(edit)) return { ok: false, content: "VS Code rejected the workspace edit." };
     await document.save();
-    return { ok: true, content: `Rewrote ${request.path}.` };
+    return { ok: true, content: `Rewrote ${request.path}.${await newErrorsReport(vscode, uri, errorsBefore)}` };
   } catch (error) {
     return { ok: false, content: error instanceof Error ? error.message : String(error) };
   }

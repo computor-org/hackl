@@ -29,3 +29,5 @@ export * from "./engine";
 export * from "./sandbox";
 export * from "./commandApprovals";
 export * from "./privacy";
+
+export * from "./checkpoints";

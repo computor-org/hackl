@@ -1,4 +1,4 @@
-import { displayHistory, historyMessages } from "@hackl/core";
+import { displayHistory, historyMessages, undoLastTurn } from "@hackl/core";
 import type { ApprovalAnswer, ApprovalScope, ConversationMessage, PromptMode } from "@hackl/core";
 import type { BasketSnapshot, HacklTarget } from "./basket";
 import type { HacklAnnotation } from "./annotations";
@@ -151,6 +151,7 @@ export class ChatSession {
     private readonly onPrompt: PromptHandler,
     private readonly basket?: BasketBridge,
     private readonly resolveReviewTargets?: ReviewTargetResolver,
+    private readonly workspaceRoot?: () => string | undefined,
   ) {}
 
   dispose(): void {
@@ -166,6 +167,17 @@ export class ChatSession {
   ): Promise<void> {
     await post({ type: "userPrompt", text: prompt });
     await this.handlePrompt(prompt, mode, options, post);
+  }
+
+  // Puts the files back to before the last agent turn that changed them.
+  private async undo(post: ChatPost): Promise<void> {
+    const root = this.workspaceRoot?.();
+    if (!root) {
+      await post({ type: "error", text: "Open a folder to undo agent changes." });
+      return;
+    }
+    const result = await undoLastTurn(root);
+    await post(result.ok ? { type: "answer", text: result.message } : { type: "error", text: result.message });
   }
 
   async handle(message: ChatIncomingMessage, post: ChatPost): Promise<void> {
@@ -225,6 +237,10 @@ export class ChatSession {
     options: HacklRequestOptions,
     post: ChatPost,
   ): Promise<void> {
+    if (rawPrompt?.trim() === "/undo") {
+      await this.undo(post);
+      return;
+    }
     const parsed = parseSlashCommand(rawPrompt ?? "");
     const hasAnnotationContext = hasAnnotationNoteTargets(this.basket?.snapshot().targets ?? []);
     const prompt = parsed.kind === "review"
