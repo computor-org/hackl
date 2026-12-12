@@ -241,7 +241,7 @@ func ResolveKnobs(p Probe, m *Model, c Config) Knobs {
 	fits := m != nil && p.VRAMGB > 0 && m.ApproxSizeGB+3 <= p.VRAMGB
 	k := Knobs{Host: c.Host, Port: c.Port, Context: 131072, NGL: 99, Batch: 2048,
 		// Q8 KV is the quality-first default; constrained machines override it.
-		CacheTypeK: "q8_0", CacheTypeV: "q8_0", ReasoningBudget: 4096, Parallel: 1, FlashAttn: true,
+		CacheTypeK: "q8_0", CacheTypeV: "q8_0", ReasoningBudget: -1, Parallel: 1, FlashAttn: true,
 		MTP:           tri(c.MTP, m != nil && m.MTP, budget-size >= 1),
 		SpecDraftNMax: 2,
 		MMProj:        tri(c.MMProj, m != nil && m.MMProj != "", budget-size >= 2),
@@ -437,7 +437,12 @@ func SamplerArgs(m *Model, k Knobs) []string {
 		// Coder models answer without a reasoning phase.
 		return []string{"--temp", "0.7", "--top-p", "0.8", "--top-k", "20", "--min-p", "0", "--presence-penalty", "0.0", "--repeat-penalty", "1.05", "--no-context-shift"}
 	}
-	args := []string{"--temp", "0.6", "--top-p", "0.95", "--top-k", "20", "--min-p", "0", "--presence-penalty", "0.0", "--repeat-penalty", "1.0",
+	// Qwen4's card asks for temperature 1.0 while thinking, Qwen3's for 0.6.
+	temp := "0.6"
+	if m != nil && strings.HasPrefix(m.Alias, "qwen4") {
+		temp = "1.0"
+	}
+	args := []string{"--temp", temp, "--top-p", "0.95", "--top-k", "20", "--min-p", "0", "--presence-penalty", "0.0", "--repeat-penalty", "1.0",
 		"--reasoning-format", "deepseek", "--reasoning-budget", strconv.Itoa(k.ReasoningBudget), "--no-context-shift"}
 	if k.MTP {
 		args = append(args, "--spec-type", "draft-mtp", "--spec-draft-n-max", strconv.Itoa(k.SpecDraftNMax), "--cache-type-k-draft", k.CacheTypeK, "--cache-type-v-draft", k.CacheTypeV)

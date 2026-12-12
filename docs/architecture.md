@@ -260,11 +260,13 @@ penalty 1.05) instead of the thinking preset below.
 Gemma 4 12B and gpt-oss 20B stay in the catalog as chat-only alternatives. They
 have no infill tokens and are never recommended over a model that fits and has.
 
-The agentic models run Qwen's "thinking + precise coding" sampler (temp 0.6,
-top-p 0.95, top-k 20, min-p 0) with reasoning capped at 4096 tokens. The cap stops a thinking
-model from looping through the whole turn in agent mode. On llama.cpp it is the
-`--reasoning-budget` flag, otherwise Hackl sends it per request from
-`hackl.reasoningBudget`.
+The agentic models run Qwen's thinking sampler (top-p 0.95, top-k 20, min-p 0,
+temperature 0.6 for Qwen3 and 1.0 for Qwen4, as their model cards say). Hackl
+asks for medium reasoning effort, and a model without that level, such as Qwen4,
+thinks at its own default (high). Thinking has no token cap, because a cap cuts
+the reasoning off mid-thought: the 16384-token limit per answer and the
+repetition cut end a runaway answer. `hackl.reasoningBudget` sets a cap as a
+safety net.
 
 Autocomplete is deliberately narrow: it calls llama.cpp `/infill` first, then
 `/completion` and finally `/v1/completions` with the FIM markers in a raw prompt

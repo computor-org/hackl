@@ -247,10 +247,15 @@ func TestKnobsAndServerArgs(t *testing.T) {
 		t.Errorf("%+v", mac)
 	}
 	args := strings.Join(ServerArgs("/m.gguf", "/p.gguf", &q4, k), " ")
-	for _, want := range []string{"--host 127.0.0.1", "-fa on", "--mmproj /p.gguf", "--n-cpu-moe 35", "--spec-type draft-mtp", "--load-mode mmap --lazy-mode on", "--temp 0.6"} {
+	for _, want := range []string{"--host 127.0.0.1", "-fa on", "--mmproj /p.gguf", "--n-cpu-moe 35", "--spec-type draft-mtp", "--load-mode mmap --lazy-mode on", "--temp 1.0", "--reasoning-budget -1"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("missing %q in %s", want, args)
 		}
+	}
+	// Qwen3 keeps its own card's thinking temperature.
+	dense, _ := FindModel("qwen3.8-27b-q4")
+	if a := strings.Join(ServerArgs("/m.gguf", "", &dense, k), " "); !strings.Contains(a, "--temp 0.6") {
+		t.Errorf("qwen3.8 sampler: %s", a)
 	}
 	coder, _ := FindModel("qwen3-coder-30b-a3b-q4")
 	k2 := ResolveKnobs(Probe{OS: "darwin", Accelerator: "metal", TotalRAMGB: 64}, &coder, c)
