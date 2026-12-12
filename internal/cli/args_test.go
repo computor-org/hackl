@@ -3,6 +3,7 @@ package cli
 import (
 	"io"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -67,11 +68,24 @@ func TestReviewAnnotationsPrintAsFileLines(t *testing.T) {
 	var out strings.Builder
 	r := &Renderer{Out: &out, Err: io.Discard}
 	cwd, _ := os.Getwd()
-	for _, piece := range []string{"The volume uses r**2.\n\n``", "`hackl-annota", "tions\n[{\"uri\":\"file://" + cwd + "/geo.py\",\"startLine\":7,\"endLine\":7,\"severity\":\"blocking\",\"message\":\"Use r**3.\"}]\n```\n"} {
+	uri := "file://" + filepath.ToSlash(cwd) + "/geo.py"
+	if !strings.HasPrefix(filepath.ToSlash(cwd), "/") {
+		uri = "file:///" + filepath.ToSlash(cwd) + "/geo.py"
+	}
+	for _, piece := range []string{"The volume uses r**2.\n\n``", "`hackl-annota", "tions\n[{\"uri\":\"" + uri + "\",\"startLine\":7,\"endLine\":7,\"severity\":\"blocking\",\"message\":\"Use r**3.\"}]\n```\n"} {
 		r.Handle(agent.Event{Type: agent.EvDelta, Channel: "answer", Text: piece})
 	}
 	r.Handle(agent.Event{Type: agent.EvDone})
 	if got := out.String(); got != "The volume uses r**2.\n\ngeo.py:7 blocking: Use r**3.\n" {
 		t.Fatalf("%q", got)
+	}
+}
+
+func TestFilePathReadsWindowsAndUnixURIs(t *testing.T) {
+	if p := filePath("file:///home/u/geo.py"); p != filepath.FromSlash("/home/u/geo.py") {
+		t.Error(p)
+	}
+	if p := filePath("file:///D:/a/geo.py"); p != filepath.FromSlash("D:/a/geo.py") {
+		t.Error(p)
 	}
 }

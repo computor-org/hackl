@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -53,6 +54,20 @@ func visible(text string) int {
 
 var annotationBlock = regexp.MustCompile("```hackl-annotations\\s*([\\s\\S]*?)```")
 
+// filePath turns a file URI into a local path; on Windows the URI path
+// carries the drive letter after a slash (file:///D:/w/a.go).
+func filePath(uri string) string {
+	u, err := url.Parse(uri)
+	if err != nil || u.Scheme != "file" {
+		return uri
+	}
+	p := u.Path
+	if len(p) > 2 && p[0] == '/' && p[2] == ':' {
+		p = p[1:]
+	}
+	return filepath.FromSlash(p)
+}
+
 // annotationLines renders an answer's annotation block as file:line lines.
 func annotationLines(answer, cwd string) []string {
 	m := annotationBlock.FindStringSubmatch(answer)
@@ -70,7 +85,7 @@ func annotationLines(answer, cwd string) []string {
 	}
 	var out []string
 	for _, n := range notes {
-		path := strings.TrimPrefix(n.URI, "file://")
+		path := filePath(n.URI)
 		if rel, err := filepath.Rel(cwd, path); err == nil && !strings.HasPrefix(rel, "..") {
 			path = rel
 		}
