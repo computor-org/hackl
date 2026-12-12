@@ -134,6 +134,7 @@ type Handler func(ctx context.Context, method string, params json.RawMessage) (a
 
 // Conn is one connection. Incoming requests run concurrently, each with a
 // context that ends when the peer cancels it or the connection closes.
+// Notifications run in order and must not block for long.
 type Conn struct {
 	f       Framing
 	handler Handler
@@ -220,6 +221,12 @@ func (c *Conn) dispatch(ctx context.Context, m Message) {
 		if m.ID != nil {
 			c.send(Message{JSONRPC: "2.0", ID: m.ID, Error: &Error{Code: MethodNotFound, Message: "Method not found: " + m.Method}})
 		}
+		return
+	}
+	// Notifications run in order on the reading goroutine: streamed updates
+	// must not overtake each other.
+	if m.ID == nil {
+		c.handler(ctx, m.Method, m.Params)
 		return
 	}
 	reqCtx, cancel := context.WithCancel(ctx)

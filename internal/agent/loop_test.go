@@ -58,7 +58,9 @@ func (s *script) Close() error { return nil }
 
 func native(calls ...chat.ToolCall) chat.Completion { return chat.Completion{ToolCalls: calls} }
 
-func call(id, name, args string) chat.ToolCall { return chat.ToolCall{ID: id, Name: name, Arguments: args} }
+func call(id, name, args string) chat.ToolCall {
+	return chat.ToolCall{ID: id, Name: name, Arguments: args}
+}
 
 func record(results map[string]tools.Result) (Runner, *[]string) {
 	var mu sync.Mutex

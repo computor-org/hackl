@@ -111,10 +111,10 @@ func TestCommandLineQuotesLikeAPosixShell(t *testing.T) {
 
 func TestPlainChainsSplitIntoCommandsAndRedirects(t *testing.T) {
 	cases := map[string]ShellChain{
-		"cd build && make -j4": {Commands: [][]string{{"cd", "build"}, {"make", "-j4"}}, Redirects: []string{}},
+		"cd build && make -j4":                            {Commands: [][]string{{"cd", "build"}, {"make", "-j4"}}, Redirects: []string{}},
 		`grep -n 'a b' src/x.f90 | head -20; echo "done"`: {Commands: [][]string{{"grep", "-n", "a b", "src/x.f90"}, {"head", "-20"}, {"echo", "done"}}, Redirects: []string{}},
-		"make 2>&1 | tail -5 > log.txt": {Commands: [][]string{{"make"}, {"tail", "-5"}}, Redirects: []string{"log.txt"}},
-		"gfortran a.f90 -o a || true":   {Commands: [][]string{{"gfortran", "a.f90", "-o", "a"}, {"true"}}, Redirects: []string{}},
+		"make 2>&1 | tail -5 > log.txt":                   {Commands: [][]string{{"make"}, {"tail", "-5"}}, Redirects: []string{"log.txt"}},
+		"gfortran a.f90 -o a || true":                     {Commands: [][]string{{"gfortran", "a.f90", "-o", "a"}, {"true"}}, Redirects: []string{}},
 	}
 	for line, want := range cases {
 		if got := ParseShellChain(line); got == nil || !reflect.DeepEqual(*got, want) {
