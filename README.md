@@ -119,9 +119,11 @@ without asking, and so do build and test commands (`make`, `cargo test`,
 the answer can cover the command prefix (`git push`, `python`) once, for the
 session, or always. "Always" adds the prefix to `commands.allow` in the user
 config. Risky commands (`rm`, `sudo`, `curl`, `git reset --hard`, package
-installs, paths outside the workspace) ask with a warning. Shell operators
-(`&&`, `|`, `>`) need Yolo mode, because Agent mode starts commands without a
-shell.
+installs, paths outside the workspace) ask with a warning. Plain commands may
+be chained with `&&`, `||`, `;`, `|` and redirections, such as
+`cd build && make -j4`: each command in the line is judged on its own and the
+strictest result applies. Command substitution, variables, here-documents and
+background jobs need Yolo mode.
 
 ### Undo
 

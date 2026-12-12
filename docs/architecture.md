@@ -120,8 +120,8 @@ workspace and temp writable at their real paths, same uid, optional
 workspace and temp, optional network denial except localhost). `wrapper`
 prefixes a configured argv instead. `commandPolicy.ts` decides per command:
 read-only commands and, inside the sandbox, build and test commands are
-allowed, risky ones ask with a warning, shell operators are refused in Agent
-mode, everything else asks. Approvals cover a command prefix once, for the
+allowed, risky ones ask with a warning, a chain of plain commands is judged
+command by command, everything else asks. Approvals cover a command prefix once, for the
 process lifetime, or permanently in `commands.allow` of the user config
 (`commandApprovals.ts`). Sandbox settings, `privatePaths` and `commands.allow`
 come from user settings only. `privacy.ts` refuses a turn when the backend is

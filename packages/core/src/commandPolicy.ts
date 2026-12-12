@@ -1,5 +1,6 @@
 import * as path from "node:path";
 import type { RunCommandRequest } from "./tools";
+import type { ShellChain } from "./shellChain";
 
 export type CommandDecision = "allow" | "ask" | "deny";
 
@@ -53,6 +54,24 @@ const BUILD_TEST_SUBCOMMANDS: Record<string, Set<string>> = {
 // per "tool subcommand" for these and per tool otherwise.
 const SUBCOMMAND_TOOLS = new Set(["git", "npm", "pnpm", "yarn", "cargo", "go", "pip", "pip3", "uv", "docker", "podman",
   "kubectl", "gh", "fpm", "dotnet", "mvn", "gradle", "brew", "apt", "conda", "poetry"]);
+
+// A chain of plain commands: each is judged alone, and the strictest result
+// wins. cd only moves inside the workspace.
+export function classifyShellChain(chain: ShellChain, options: CommandPolicyOptions): CommandPolicyResult & { prefix: string } {
+  const rank = (result: CommandPolicyResult) => result.decision === "deny" ? 3 : result.risky ? 2 : result.decision === "ask" ? 1 : 0;
+  let worst: CommandPolicyResult & { prefix: string } = { decision: "allow", reason: "Every command in the line is allowed.", prefix: "" };
+  for (const [cmd, ...args] of chain.commands) {
+    const request: RunCommandRequest = { name: "run_command", cmd, args };
+    const result = commandName(cmd) === "cd"
+      ? (outsideWorkspacePath(args.length ? args : ["~"], options.workspaceRoot) ? risky(`cd leaves the workspace: ${args[0] ?? "~"}`) : { decision: "allow" as const, reason: "cd inside the workspace." })
+      : classifyCommand(request, options);
+    if (rank(result) > rank(worst)) worst = { ...result, prefix: commandPrefix(request) };
+  }
+  const targets = chain.redirects.filter((file) => file !== "/dev/null");
+  const outside = outsideWorkspacePath(targets, options.workspaceRoot);
+  if (outside && rank(worst) < 2) worst = { ...risky(`Redirection ${outside.charAt(0).toLowerCase()}${outside.slice(1)}`), prefix: worst.prefix || commandPrefix({ name: "run_command", cmd: chain.commands[0][0] }) };
+  return worst;
+}
 
 export function classifyCommand(request: RunCommandRequest, options: CommandPolicyOptions): CommandPolicyResult {
   const command = commandName(request.cmd);
