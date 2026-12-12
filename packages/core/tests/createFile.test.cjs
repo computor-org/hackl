@@ -168,3 +168,24 @@ for (const mode of ["edit", "work", "agent", "yolo"]) {
     assert.match(system, /"name":"create_file"/);
   });
 }
+
+test("create_file with overwrite rewrites a small file whole", async () => {
+  await withProject(async (root) => {
+    const run = editRunner(root);
+    const request = parseToolRequest('HACKL_TOOL {"name":"create_file","path":"icalc.py","overwrite":true,"content":"def add(a, b):\\n    return b + a\\n"}');
+    assert.equal(request.overwrite, true);
+    assert.deepEqual(await run(request), { ok: true, content: "Rewrote icalc.py." });
+    assert.equal(await fsp.readFile(path.join(root, "icalc.py"), "utf8"), "def add(a, b):\n    return b + a\n");
+  });
+});
+
+test("create_file refuses to overwrite without the flag, with elided code, or on a long file", async () => {
+  await withProject(async (root) => {
+    const run = editRunner(root);
+    assert.match((await run({ name: "create_file", path: "icalc.py", content: "x" })).content, /already exists.*"overwrite":true/);
+    assert.match((await run({ name: "create_file", path: "icalc.py", overwrite: true, content: "def add(a, b):\n    # ... existing code\n" })).content, /elides code/);
+    await fsp.writeFile(path.join(root, "long.py"), "x = 1\n".repeat(500));
+    assert.match((await run({ name: "create_file", path: "long.py", overwrite: true, content: "x = 2\n" })).content, /up to 400 lines/);
+    assert.equal(await fsp.readFile(path.join(root, "icalc.py"), "utf8"), "def add(a, b):\n    return a + b\n");
+  });
+});

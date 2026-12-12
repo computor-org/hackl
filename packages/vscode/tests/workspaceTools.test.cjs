@@ -37,11 +37,11 @@ test("replace_text rejects missing or repeated old text", async () => {
     const runTool = createWorkspaceToolRunner({ maxFileChars: 1000, allowEdits: true, requestApproval: async () => true });
     assert.deepEqual(
       await runTool({ name: "replace_text", path: "src/a.ts", old_text: "x", new_text: "y" }),
-      { ok: false, content: "old_text must match exactly once in the file." },
+      { ok: false, content: "old_text matches several places. Add surrounding lines so it matches once. Nothing was changed." },
     );
     assert.deepEqual(
       await runTool({ name: "replace_text", path: "src/a.ts", old_text: "z", new_text: "y" }),
-      { ok: false, content: "old_text must match exactly once in the file." },
+      { ok: false, content: "old_text was not found. Nothing was changed. Read the file again before retrying." },
     );
     assert.equal(applied.length, 0);
   });
