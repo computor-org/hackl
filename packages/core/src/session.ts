@@ -1,3 +1,7 @@
+import { APPROVAL_SCOPES, allowForSession, allowedCommandPrefixes, persistAllowedCommand } from "./commandApprovals";
+import { discoverSkills, readSkill, renderSkillCatalog, skillDirs } from "./skills";
+import { environmentBlock } from "./environment";
+import { readInstructions, type InstructionFile } from "./instructions";
 import { createCheckpointStore } from "./checkpoints";
 import { privatePathFor, privateWorkspaceRefusal } from "./privacy";
 import { normalizeApproval, type ApprovalAnswer } from "./commandApprovals";
@@ -120,7 +124,9 @@ export async function runHacklPrompt(
     sandbox: deps.config.sandbox,
   });
   const checkpoints = createCheckpointStore(deps.workspace.root(), input.prompt);
+  const skills = discoverSkills(skillDirs(deps.workspace.root()));
   const recordingRunTool = async (request: ToolRequest): Promise<ToolResult> => {
+    if (request.name === "read_skill") return readSkill(skills, request.skill, request.file);
     if (CHANGING_TOOLS.has(request.name) && permissions.allowEdits) await checkpoints.beforeChange();
     return runTool(request);
   };
@@ -128,7 +134,7 @@ export async function runHacklPrompt(
   const toolRunner = orientation?.ok
     ? cacheWorkspaceOrientation(orientation.content, recordingRunTool)
     : recordingRunTool;
-  const instructions = await readProjectInstructions(deps.workspace);
+  const instructions = readInstructions(deps.workspace.root());
   const contextText = renderWorkspaceContext(input.contextText, deps.workspace.root(), orientation, instructions);
 
   const messages: ChatMessage[] = buildHacklMessages(
@@ -139,7 +145,8 @@ export async function runHacklPrompt(
     {
       targets: input.targets,
       createAnnotations: input.createAnnotations,
-      toolCatalog: renderToolCatalog(mcpTools),
+      toolCatalog: [renderSkillCatalog(skills), renderToolCatalog(mcpTools)].filter(Boolean).join("\n"),
+      environment: environmentBlock(input.mode, deps.workspace.root(), deps.config.sandbox),
     },
   );
   const inputTokens = estimateChatTokens(messages);
@@ -233,38 +240,15 @@ export function isWorkspaceOrientationPrompt(prompt: string): boolean {
 
 // The agent-instruction file of the repository, as Codex and Claude Code read
 // it. AGENTS.md wins over CLAUDE.md; long files are cut rather than skipped.
-export const PROJECT_INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md"];
-const PROJECT_INSTRUCTION_CHARS = 8000;
-
-export async function readProjectInstructions(workspace: WorkspaceToolHost): Promise<{ file: string; text: string } | undefined> {
-  if (!workspace.root()) return undefined;
-  for (const file of PROJECT_INSTRUCTION_FILES) {
-    let result: ToolResult;
-    try {
-      result = await workspace.readFile({ name: "read_file", path: file }, PROJECT_INSTRUCTION_CHARS + 2000);
-    } catch {
-      continue;
-    }
-    if (!result.ok) continue;
-    const text = stripLineNumbers(result.content).slice(0, PROJECT_INSTRUCTION_CHARS).trim();
-    if (text) return { file, text };
-  }
-  return undefined;
-}
-
-function stripLineNumbers(content: string): string {
-  return content.split("\n").map((line) => line.replace(/^\d+: /, "")).join("\n");
-}
-
 function renderWorkspaceContext(
   contextText: string,
   root: string | undefined,
-  orientation?: ToolResult,
-  instructions?: { file: string; text: string },
+  orientation: ToolResult | undefined,
+  instructions: InstructionFile[],
 ): string {
   const sections = [`workspace root: ${root ?? "[no workspace folder]"}`, contextText || "[no editor context]"];
-  if (instructions) {
-    sections.push(`project instructions (${instructions.file}, follow them unless the user says otherwise):\n${instructions.text}`);
+  for (const file of instructions) {
+    sections.push(`${file.label}, follow them unless the user says otherwise:\n${file.text}`);
   }
   if (orientation) {
     sections.push([
@@ -276,21 +260,29 @@ function renderWorkspaceContext(
   return sections.join("\n\n");
 }
 
-// MCP tools are untrusted by default: every call goes through the approval gate.
+// MCP tools are untrusted by default: every call goes through the approval
+// gate, and like a command prefix a tool can be allowed for the session or
+// always ("mcp:server__tool" in commands.allow).
 async function approveThenCallMcp(
   deps: SessionDeps,
   name: string,
   args: Record<string, unknown>,
 ): Promise<ToolResult> {
-  const detail = `${name}\n\n${summarizeArgs(args)}`;
-  const { approved } = normalizeApproval(await deps.requestApproval?.({
-    title: "Run MCP tool?",
-    detail,
-    approveLabel: "Run",
-    denyLabel: "Deny",
-  }));
-  if (!approved) {
-    return { ok: false, content: "MCP tool call denied by user." };
+  const prefix = `mcp:${name.replace(/^mcp__/, "")}`;
+  if (!allowedCommandPrefixes().has(prefix)) {
+    const answer = normalizeApproval(await deps.requestApproval?.({
+      title: "Run MCP tool?",
+      detail: `${name}\n\n${summarizeArgs(args)}`,
+      approveLabel: "Run",
+      denyLabel: "Deny",
+      prefix,
+      scopes: APPROVAL_SCOPES,
+    }));
+    if (!answer.approved) {
+      return { ok: false, content: "MCP tool call denied by user." };
+    }
+    if (answer.scope !== "once") allowForSession(prefix);
+    if (answer.scope === "always") persistAllowedCommand(prefix);
   }
   return deps.mcp!.callTool(name, args);
 }

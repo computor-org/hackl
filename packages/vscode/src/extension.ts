@@ -22,8 +22,8 @@ import {
   resolveChatTarget,
 } from "@hackl/core";
 import { shortModelLabel } from "@hackl/core";
-import { PromptMode, createMcpManager, normalizeApproval, runHacklPrompt } from "@hackl/core";
-import type { McpManager, HacklConfig as CoreHacklConfig } from "@hackl/core";
+import { PromptMode, createMcpManager, loadMcpServers, normalizeApproval, runHacklPrompt } from "@hackl/core";
+import type { McpManager, HacklConfig as CoreHacklConfig, SessionEvent } from "@hackl/core";
 import { createVsCodeWorkspaceHost } from "./workspaceTools";
 import { createDebugLog, disposeDebugLog } from "./debugLog";
 import {
@@ -47,6 +47,7 @@ import { deactivateEngine, ensureEngineReady, onEngineStatusChange, registerEngi
 import { clearTrustedEndpoints, isEndpointTrusted, trustEndpoint } from "./endpointTrust";
 import { classifyHacklConfigurationChange } from "./configurationChange";
 import { chatViewContainer, supportsSecondarySidebar } from "./viewLocation";
+import { registerContextCommands } from "./contextCommands";
 
 let statusBarItem: vscode.StatusBarItem | undefined;
 let basketService: BasketService | undefined;
@@ -62,8 +63,10 @@ let connectionConfigurationWriteDepth = 0;
 let mcpManager: McpManager | undefined;
 let mcpSignature = "";
 
+// Servers in ~/.config/hackl/config.json, shared with the CLI and web UI, under
+// the hackl.mcp setting, which wins on the same name.
 function enabledMcpServers(cfg: CoreHacklConfig): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(cfg.mcp ?? {}).filter(([, server]) => server.enabled !== false));
+  return Object.fromEntries(Object.entries({ ...loadMcpServers(), ...cfg.mcp }).filter(([, server]) => server.enabled !== false));
 }
 
 async function ensureMcpManager(
@@ -224,6 +227,35 @@ export function activate(context: vscode.ExtensionContext): HacklApi {
         false,
       );
     }),
+    ...connectionCommands(context, chatViewProvider),
+    ...registerContextCommands(basketService, annotationController, chatViewProvider, activationDebug),
+    vscode.commands.registerCommand("hackl.reviewStagedChanges", async () => {
+      await vscode.commands.executeCommand("hackl.chat");
+      // The command's intent is the review itself, so submit it the way Enter
+      // would instead of leaving a prefilled prompt behind.
+      await chatViewProvider.submitPreset("/review", "ask", { createAnnotations: true });
+    }),
+  );
+
+  void refreshStatus();
+  void pruneSessionsAtStartup();
+
+  const api: HacklApi = {
+    version: 1,
+    getBasket: () => basketService!.snapshot(),
+    addTarget: (target) => basketService!.add(target),
+    removeTarget: (id) => basketService!.remove(id),
+    clearBasket: () => basketService!.clear(),
+    onDidChangeBasket: basketService.onDidChange,
+    onDidFinishSession: sessionFinishedEmitter.event,
+    openChat: () => vscode.commands.executeCommand("hackl.chat"),
+  };
+  return api;
+}
+
+// Commands for the backend connection, keys, MCP servers and diagnostics.
+function connectionCommands(context: vscode.ExtensionContext, chatViewProvider: ChatViewProvider): vscode.Disposable[] {
+  return [
     vscode.commands.registerCommand("hackl.codexLogin", () => {
       const terminal = vscode.window.createTerminal({ name: "codex login" });
       terminal.show();
@@ -289,163 +321,7 @@ export function activate(context: vscode.ExtensionContext): HacklApi {
       const uri = vscode.Uri.joinPath(context.extensionUri, "docs", file);
       await vscode.commands.executeCommand("markdown.showPreview", uri);
     }),
-    vscode.commands.registerCommand("hackl.attachContext", async () => {
-      const picked = await vscode.window.showQuickPick(
-        [
-          { label: "Selection", command: "hackl.addSelectionToContext" },
-          { label: "Current file", command: "hackl.addCurrentFileToContext" },
-          { label: "Staged changes", command: "hackl.addStagedChangesToContext" },
-          { label: "Last commit", command: "hackl.addLastCommitToContext" },
-          { label: "Markdown section", command: "hackl.addMarkdownSectionToContext" },
-        ],
-        { title: "Attach context", placeHolder: "Choose what Hackl should include" },
-      );
-      if (picked) await vscode.commands.executeCommand(picked.command);
-    }),
-    vscode.commands.registerCommand("hackl.replyToAnnotationThread", async (reply: vscode.CommentReply) => {
-      if (!basketService || !annotationController) return;
-      await handleAnnotationReply(reply, basketService, annotationController);
-      await vscode.commands.executeCommand("hackl.chat");
-      chatViewProvider.notifyStatus(
-        `Reply attached to context from ${vscode.workspace.asRelativePath(reply.thread.uri, false)}:${(reply.thread.range?.start.line ?? 0) + 1}`,
-      );
-    }),
-    vscode.commands.registerCommand("hackl.addAnnotationNote", async () => {
-      await vscode.commands.executeCommand("workbench.action.addComment");
-    }),
-    vscode.commands.registerCommand("hackl.deleteAnnotationThread", (thread: vscode.CommentThread) => {
-      if (!basketService || !annotationController) return;
-      handleDeleteAnnotationThread(thread, basketService, annotationController);
-    }),
-    vscode.commands.registerCommand("hackl.resolveAnnotationThread", (thread: vscode.CommentThread) => {
-      if (!basketService || !annotationController) return;
-      const n = handleResolveAnnotationThread(thread, basketService, annotationController);
-      vscode.window.setStatusBarMessage(
-        n > 0 ? `Hackl: resolved annotation thread` : "Hackl: annotation thread already resolved",
-        2000,
-      );
-    }),
-    vscode.commands.registerCommand("hackl.addSelectionToContext", async () => {
-      const editor = vscode.window.activeTextEditor;
-      if (!editor || editor.selection.isEmpty) {
-        vscode.window.showInformationMessage("Hackl: select code in the editor first.");
-        return;
-      }
-      const target = createSourceRangeTarget(editor);
-      if (target) addAndReveal(basketService!, target, chatViewProvider);
-    }),
-    vscode.commands.registerCommand("hackl.addCurrentFileToContext", () => {
-      const editor = vscode.window.activeTextEditor;
-      if (!editor) {
-        vscode.window.showInformationMessage("Hackl: open a file first.");
-        return;
-      }
-      const target = createCurrentFileTarget(editor);
-      if (target) addAndReveal(basketService!, target, chatViewProvider);
-    }),
-    vscode.commands.registerCommand("hackl.addMarkdownSectionToContext", async () => {
-      const editor = vscode.window.activeTextEditor;
-      if (!editor) {
-        vscode.window.showInformationMessage("Hackl: open a Markdown file first.");
-        return;
-      }
-      const target = createMarkdownSectionTarget(editor);
-      if (!target) {
-        vscode.window.showInformationMessage("Hackl: active document is not Markdown.");
-        return;
-      }
-      addAndReveal(basketService!, target, chatViewProvider);
-    }),
-    vscode.commands.registerCommand("hackl.clearContext", () => {
-      basketService!.clear();
-    }),
-    vscode.commands.registerCommand("hackl.addStagedChangesToContext", async () => {
-      const result = await buildStagedChangesTarget();
-      if ("error" in result) {
-        vscode.window.showWarningMessage(`Hackl: ${result.error}`);
-        return;
-      }
-      addAndReveal(basketService!, result, chatViewProvider);
-    }),
-    vscode.commands.registerCommand("hackl.addLastCommitToContext", async () => {
-      const result = await buildLastCommitTarget();
-      if ("error" in result) {
-        vscode.window.showWarningMessage(`Hackl: ${result.error}`);
-        return;
-      }
-      addAndReveal(basketService!, result, chatViewProvider);
-    }),
-    vscode.commands.registerCommand("hackl.clearAnnotations", () => {
-      annotationController?.clear();
-    }),
-    vscode.commands.registerCommand("hackl.discardLastAnnotations", () => {
-      const n = annotationController?.discardLastBatch() ?? 0;
-      vscode.window.setStatusBarMessage(
-        n > 0 ? `Hackl: discarded ${n} annotation${n === 1 ? "" : "s"}` : "Hackl: no recent annotations to discard",
-        2000,
-      );
-    }),
-    vscode.commands.registerCommand("hackl.dismissFocusedEmptyComment", async () => {
-      // Escape on an empty draft reply: ask VS Code to hide/dispose the
-      // widget. `workbench.action.hideComment` is the bound Escape command on
-      // newer VS Code; we also defensively call `editor.action.cancelComment`
-      // and let the comment service tear down the draft thread.
-      const tried: string[] = [];
-      for (const id of ["workbench.action.hideComment", "editor.action.cancelComment"]) {
-        try {
-          await vscode.commands.executeCommand(id);
-          tried.push(id);
-          break;
-        } catch (error) {
-          activationDebug?.("annotations.dismissOnEscape.failed", { id, error: String(error) });
-        }
-      }
-      if (tried.length === 0) {
-        activationDebug?.("annotations.dismissOnEscape.noCommandWorked");
-      }
-    }),
-    vscode.commands.registerCommand("hackl.revealTarget", async (id: string) => {
-      const target = basketService!.list().find((t) => t.id === id);
-      if (!target) return;
-      const location = targetRevealLocation(target);
-      if (!location) return;
-      try {
-        const doc = await vscode.workspace.openTextDocument(vscode.Uri.parse(location.uri));
-        const editor = await vscode.window.showTextDocument(doc, { preview: false });
-        if (location.startLine !== undefined) {
-          const start = new vscode.Position(Math.max(0, location.startLine - 1), 0);
-          const end = new vscode.Position(Math.max(0, (location.endLine ?? location.startLine) - 1), 0);
-          editor.selection = new vscode.Selection(start, end);
-          editor.revealRange(new vscode.Range(start, end), vscode.TextEditorRevealType.InCenter);
-        }
-      } catch (error) {
-        vscode.window.showWarningMessage(
-          `Hackl: could not reveal ${describeTarget(target)} (${error instanceof Error ? error.message : String(error)}).`,
-        );
-      }
-    }),
-    vscode.commands.registerCommand("hackl.reviewStagedChanges", async () => {
-      await vscode.commands.executeCommand("hackl.chat");
-      // The command's intent is the review itself, so submit it the way Enter
-      // would instead of leaving a prefilled prompt behind.
-      await chatViewProvider.submitPreset("/review", "ask", { createAnnotations: true });
-    }),
-  );
-
-  void refreshStatus();
-  void pruneSessionsAtStartup();
-
-  const api: HacklApi = {
-    version: 1,
-    getBasket: () => basketService!.snapshot(),
-    addTarget: (target) => basketService!.add(target),
-    removeTarget: (id) => basketService!.remove(id),
-    clearBasket: () => basketService!.clear(),
-    onDidChangeBasket: basketService.onDidChange,
-    onDidFinishSession: sessionFinishedEmitter.event,
-    openChat: () => vscode.commands.executeCommand("hackl.chat"),
-  };
-  return api;
+  ];
 }
 
 async function refreshConnectionConfiguration(
@@ -486,12 +362,6 @@ function makeBasketBridge(basket: BasketService): BasketBridge {
     clear: () => basket.clear(),
     reveal: (id: string) => void vscode.commands.executeCommand("hackl.revealTarget", id),
   };
-}
-
-function addAndReveal(basket: BasketService, target: HacklTarget, view: ChatViewProvider): void {
-  basket.add(target);
-  view.show();
-  vscode.window.setStatusBarMessage(`Hackl: added ${describeTarget(target)}`, 2000);
 }
 
 async function refreshStatus(): Promise<void> {
@@ -691,17 +561,16 @@ export async function deactivate(): Promise<void> {
   disposeDebugLog();
 }
 
-async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
-  const { prompt, history = [], mode = "ask", progress, requestApproval, signal } = args;
-  const targets: HacklTarget[] = args.targets ?? [];
-  const options = args.options ?? {};
-  const createAnnotations = Boolean(options.createAnnotations);
-  progress?.({ type: "phase", text: "Preprocessing prompt..." });
-  const cfg = readHacklConfig();
-  const endpointApproval = await requireEndpointApproval(cfg.endpoint, cfg.endpointConfigured, requestApproval);
-  if (endpointApproval) {
-    return endpointApproval;
-  }
+interface PromptTarget {
+  useCodex: boolean;
+  target: { endpoint: string; model: string };
+  apiKey?: string;
+  codexCommand: string;
+  codexDetection?: CodexDetection;
+}
+
+// The Codex model the user picked, or the local server and model.
+async function resolvePromptTarget(cfg: ReturnType<typeof readHacklConfig>): Promise<PromptTarget | { error: string }> {
   const stored = readBackendChoice();
   const useCodex = stored?.kind === "codex" && cfg.codexEnabled;
   let codexCommand = cfg.codexCommand;
@@ -711,15 +580,15 @@ async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
   if (useCodex) {
     codexDetection = await detectCodex({ command: cfg.codexCommand });
     if (!codexDetection.available) {
-      return { content: `Codex is not available: ${codexDetection.error ?? "command not found"}` };
+      return { error: `Codex is not available: ${codexDetection.error ?? "command not found"}` };
     }
     if (codexDetection.authMode === "none") {
-      return { content: "Codex is installed but not logged in. Run `codex login`, then try again." };
+      return { error: "Codex is installed but not logged in. Run `codex login`, then try again." };
     }
     codexCommand = codexDetection.command;
     const model = pickAvailableModel(codexDetection.models, stored?.model ?? readGlobalCodexModel());
     if (!model) {
-      return { content: "Codex is installed but no Codex models are available." };
+      return { error: "Codex is installed but no Codex models are available." };
     }
     target = { endpoint: "codex", model };
   } else {
@@ -733,6 +602,64 @@ async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
       apiKey,
     });
   }
+  return { useCodex, target: target!, apiKey, codexCommand, codexDetection };
+}
+
+// Turn events the chat view shows: streamed text, phases, failed tools and the
+// context meter.
+function forwardSessionEvent(event: SessionEvent, progress: PromptHandlerArgs["progress"]): void {
+    if (event.type === "delta" || event.type === "phase") {
+      progress?.(event);
+      return;
+    }
+    if (event.type === "tool_result" && !event.ok) {
+      const target = event.args ? `${event.name} ${event.args}` : event.name;
+      progress?.({ type: "phase", text: `${target} failed: ${event.reason ?? "no reason given"}` });
+      return;
+    }
+    if (event.type === "token_budget") {
+      progress?.({
+        type: "phase",
+        text: "Context budget updated.",
+        inputTokens: event.inputTokens,
+        maxContextTokens: event.maxContextTokens,
+      });
+    }
+}
+
+// Turns the answer's annotation block into comment threads on the targets.
+function applyAnnotations(content: string, targets: HacklTarget[], model: string): HacklAnnotation[] {
+  if (!annotationController) return [];
+  const parsed = parseAnnotationsFromAnswer(content, defaultUriForAnnotations(targets), { aiModel: model });
+  const valid = filterAnnotationsForTargets(parsed.annotations, targets);
+  const created = annotationController.addBatch(valid.annotations);
+  const dropped = parsed.dropped.length + valid.dropped;
+  if (created.length > 0) {
+    const dropSuffix = dropped > 0 ? ` · ${dropped} dropped` : "";
+    vscode.window.setStatusBarMessage(`Hackl: ${created.length} annotation${created.length === 1 ? "" : "s"}${dropSuffix}`, 3000);
+    void annotationController.focusThreadReply(created[0].id);
+  } else if (parsed.blocks === 0 || parsed.parseErrors > 0) {
+    vscode.window.setStatusBarMessage("Hackl could not create annotations. Showing the raw answer.", 5000);
+  } else {
+    vscode.window.setStatusBarMessage("No annotations created.", 4000);
+  }
+  return created;
+}
+
+async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
+  const { prompt, history = [], mode = "ask", progress, requestApproval, signal } = args;
+  const targets: HacklTarget[] = args.targets ?? [];
+  const options = args.options ?? {};
+  const createAnnotations = Boolean(options.createAnnotations);
+  progress?.({ type: "phase", text: "Preprocessing prompt..." });
+  const cfg = readHacklConfig();
+  const endpointApproval = await requireEndpointApproval(cfg.endpoint, cfg.endpointConfigured, requestApproval);
+  if (endpointApproval) {
+    return endpointApproval;
+  }
+  const resolved = await resolvePromptTarget(cfg);
+  if ("error" in resolved) return { content: resolved.error };
+  const { useCodex, target, apiKey, codexCommand, codexDetection } = resolved;
   progress?.({ type: "target", endpoint: target.endpoint, model: target.model });
   const maxToolFileChars = cfg.maxToolFileChars;
   const debug = createDebugLog(cfg.debug);
@@ -790,48 +717,12 @@ async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
     createAnnotations,
     maxToolCalls: cfg.maxToolCalls,
     signal,
-  }, (event) => {
-    if (event.type === "delta" || event.type === "phase") {
-      progress?.(event);
-      return;
-    }
-    if (event.type === "tool_result" && !event.ok) {
-      const target = event.args ? `${event.name} ${event.args}` : event.name;
-      progress?.({ type: "phase", text: `${target} failed: ${event.reason ?? "no reason given"}` });
-      return;
-    }
-    if (event.type === "token_budget") {
-      progress?.({
-        type: "phase",
-        text: "Context budget updated.",
-        inputTokens: event.inputTokens,
-        maxContextTokens: event.maxContextTokens,
-      });
-    }
-  });
+  }, (event) => forwardSessionEvent(event, progress));
   debug?.("prompt.answer", answer);
 
   const result: ChatAnswer = { content: answer.content, reasoning: answer.reasoning, transcript: answer.transcript };
-  let createdAnnotations: HacklAnnotation[] = [];
-  if (createAnnotations && annotationController) {
-    const parsed = parseAnnotationsFromAnswer(answer.content, defaultUriForAnnotations(targets), { aiModel: target.model });
-    const valid = filterAnnotationsForTargets(parsed.annotations, targets);
-    createdAnnotations = annotationController.addBatch(valid.annotations);
-    const dropped = parsed.dropped.length + valid.dropped;
-    if (createdAnnotations.length > 0) {
-      result.annotations = createdAnnotations;
-      const dropSuffix = dropped > 0 ? ` · ${dropped} dropped` : "";
-      vscode.window.setStatusBarMessage(
-        `Hackl: ${createdAnnotations.length} annotation${createdAnnotations.length === 1 ? "" : "s"}${dropSuffix}`,
-        3000,
-      );
-      void annotationController.focusThreadReply(createdAnnotations[0].id);
-    } else if (parsed.blocks === 0 || parsed.parseErrors > 0) {
-      vscode.window.setStatusBarMessage("Hackl could not create annotations. Showing the raw answer.", 5000);
-    } else {
-      vscode.window.setStatusBarMessage("No annotations created.", 4000);
-    }
-  }
+  const createdAnnotations = createAnnotations ? applyAnnotations(answer.content, targets, target.model) : [];
+  if (createdAnnotations.length) result.annotations = createdAnnotations;
   if (createAnnotations && !signal?.aborted) {
     void emitHacklSession({
       mode,

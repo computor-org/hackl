@@ -132,6 +132,28 @@ turn changed and removes the files it created. Your own repository, index and
 history are never touched, files your `.gitignore` excludes are not recorded,
 and edits you made after that turn are rolled back with it.
 
+### Instructions, skills and MCP servers
+
+Hackl follows your own instruction file in every project: the first of
+`~/.config/hackl/AGENTS.md`, `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md`.
+Then come the project's `AGENTS.md` (or `CLAUDE.md`) files from the repository
+root down to the workspace folder.
+
+Skills are folders with a `SKILL.md` whose front matter has a `name` and a
+`description`, in `~/.config/hackl/skills`, `~/.agents/skills` or the project's
+`.agents/skills`. The model sees their names and descriptions and loads a skill
+when a task matches it.
+
+MCP servers in the `mcp` block of `~/.config/hackl/config.json` serve the CLI,
+the web UI, the desktop app and VS Code, where `hackl.mcp` adds to them:
+
+```json
+{ "mcp": { "search": { "type": "local", "command": ["my-mcp-server", "--stdio"] } } }
+```
+
+Each MCP tool call asks first, and the answer can cover the tool once, for the
+session or always.
+
 ### Private folders
 
 A workspace under one of the `privatePaths` works only with a local model. With

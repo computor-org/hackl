@@ -1,11 +1,12 @@
-import { resolveChatTarget, resolveEffectiveContextTokens, buildBackend, loadPrivatePaths, loadSandboxConfig, requiresNonLocalEndpointApproval } from "@hackl/core";
-import type { ChatBackend, SessionConfig } from "@hackl/core";
+import { createMcpManager, loadMcpServers, resolveChatTarget, resolveEffectiveContextTokens, buildBackend, loadPrivatePaths, loadSandboxConfig, requiresNonLocalEndpointApproval } from "@hackl/core";
+import type { ChatBackend, McpManager, SessionConfig } from "@hackl/core";
 
 export interface ServerAgent {
   backend: ChatBackend;
   endpoint: string;
   model: string;
   sessionConfig: SessionConfig;
+  mcp?: McpManager;
 }
 
 function numberFromEnv(value: string | undefined): number | undefined {
@@ -40,7 +41,15 @@ export async function createServerAgent(env: NodeJS.ProcessEnv = process.env): P
     apiKey,
   });
 
+  const servers = Object.fromEntries(Object.entries(loadMcpServers(env)).filter(([, server]) => server.enabled !== false));
+  let mcp: McpManager | undefined;
+  if (Object.keys(servers).length) {
+    mcp = createMcpManager();
+    await mcp.connectAll(servers);
+  }
+
   return {
+    mcp,
     backend,
     endpoint: target.endpoint,
     model: target.model,

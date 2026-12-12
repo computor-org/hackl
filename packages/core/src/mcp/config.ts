@@ -1,3 +1,5 @@
+import { configPath } from "../engine/paths";
+import { readJsonFile } from "../jsonStore";
 import type { McpServerConfig } from "../types";
 
 // Normalize a loosely-typed config value (from a JSON config file or VS Code
@@ -57,4 +59,11 @@ function isStringMap(value: unknown): boolean {
     typeof value === "object" &&
     Object.values(value as object).every((v) => typeof v === "string")
   );
+}
+
+// The "mcp" block of the user's config (~/.config/hackl/config.json), which
+// every frontend reads, so one entry serves the CLI, VS Code and the web UI.
+export function loadMcpServers(env: NodeJS.ProcessEnv = process.env): Record<string, McpServerConfig> {
+  const file = readJsonFile<{ mcp?: unknown }>(configPath(env));
+  return normalizeMcpServers(file?.mcp);
 }

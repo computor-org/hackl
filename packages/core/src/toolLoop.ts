@@ -201,6 +201,9 @@ function toolArgs(request: AnyToolRequest): string {
   if (request.name === "run_command") {
     return commandLine(request);
   }
+  if (request.name === "read_skill") {
+    return request.file ? `${request.skill} ${request.file}` : request.skill;
+  }
   return request.query;
 }
 

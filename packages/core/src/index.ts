@@ -31,3 +31,6 @@ export * from "./commandApprovals";
 export * from "./privacy";
 
 export * from "./checkpoints";
+export * from "./instructions";
+export * from "./skills";
+export * from "./environment";
