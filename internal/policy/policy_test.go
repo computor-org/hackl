@@ -194,3 +194,10 @@ func TestCmdExeChainsRefuseWhatCmdReadsDifferently(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+func TestQuotedOperatorsInAChainAreLiteral(t *testing.T) {
+	r := ClassifyChain(ParseChain(`git log --oneline | grep -i "extrap\|PR #41" | head -10`, false), opts())
+	if r.Decision != Allow {
+		t.Errorf("%+v", r)
+	}
+}

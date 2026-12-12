@@ -122,7 +122,9 @@ func ClassifyChain(chain *ShellChain, o Options) Result {
 				r = Result{Decision: Allow, Reason: "cd inside the workspace."}
 			}
 		} else {
-			r = Classify(cmd, args, o)
+			// The parser already split the line at its operators; what is
+			// left inside a quoted word, such as grep "a\|b", is literal text.
+			r = classify(cmd, args, o, false)
 		}
 		if rank(r) > rank(worst) {
 			r.Prefix = Prefix(cmd, args)
@@ -147,7 +149,9 @@ func ClassifyChain(chain *ShellChain, o Options) Result {
 }
 
 // Classify judges one command given as argv.
-func Classify(cmd string, args []string, o Options) Result {
+func Classify(cmd string, args []string, o Options) Result { return classify(cmd, args, o, true) }
+
+func classify(cmd string, args []string, o Options, checkTokens bool) Result {
 	command := commandName(cmd)
 	if command == "" {
 		return Result{Decision: Deny, Reason: "Command is empty."}
@@ -155,7 +159,7 @@ func Classify(cmd string, args []string, o Options) Result {
 	tokens := append([]string{cmd}, args...)
 	for _, t := range tokens {
 		for _, op := range shellTokens {
-			if strings.Contains(t, op) {
+			if checkTokens && strings.Contains(t, op) {
 				return Result{Decision: Deny, Reason: "Shell operators and redirection are blocked."}
 			}
 		}
