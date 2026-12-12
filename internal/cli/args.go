@@ -253,7 +253,8 @@ Options:
   --codex                      use the Codex backend
   --thinking                   show model reasoning
   --effort <level>             reasoning effort: off, low, medium, high, xhigh
-                               (default: the model's own)
+                               (default: medium, or the model's own where it
+                               has no medium, such as high for Qwen4)
   --json                       emit NDJSON events (for scripting)
   -y, --yes                    auto-approve gated actions (non-interactive)
   --no-color                   disable ANSI colors

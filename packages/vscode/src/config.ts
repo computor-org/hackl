@@ -14,7 +14,7 @@ const DEFAULTS = {
   maxContextTokens: 131072,
   enableThinking: true,
   reasoningBudget: -1,
-  reasoningEffort: "",
+  reasoningEffort: "medium",
   debug: false,
   persistSessions: true,
   codexEnabled: true,

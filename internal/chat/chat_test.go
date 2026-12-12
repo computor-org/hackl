@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 type captured struct {
@@ -122,6 +123,7 @@ func TestStreamJoinsTextReasoningAndToolCallFragments(t *testing.T) {
 }
 
 func TestErrorsNameTheEndpointAndWhereToSetTheKey(t *testing.T) {
+	fastRetries(t)
 	srv, _ := server(t, func(w http.ResponseWriter, _ map[string]any) {
 		w.WriteHeader(401)
 		fmt.Fprint(w, `{"error":{"message":"bad key"}}`)
@@ -204,4 +206,41 @@ func TestRefusedEffortIsDroppedAndReasoningGoesBack(t *testing.T) {
 	if m := (*got)[2].body["messages"].([]any)[1].(map[string]any); m["reasoning_content"] != "plan" {
 		t.Errorf("assistant step sent as %v", m)
 	}
+}
+
+// A gateway that restarts or is briefly overloaded gets the request again
+// instead of ending the agent turn, and a real refusal is not repeated.
+func TestTransientFailuresAreRetried(t *testing.T) {
+	fastRetries(t)
+	calls := 0
+	srv, _ := server(t, func(w http.ResponseWriter, body map[string]any) {
+		calls++
+		if calls < 3 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		jsonReply("hi")(w, body)
+	})
+	if c, err := New(Config{Endpoint: srv.URL}).Complete(context.Background(), nil, Options{}); err != nil || c.Content != "hi" || calls != 3 {
+		t.Fatalf("%v %v after %d calls", c, err, calls)
+	}
+	refused, _ := server(t, func(w http.ResponseWriter, _ map[string]any) {
+		calls++
+		w.WriteHeader(http.StatusBadRequest)
+	})
+	calls = 0
+	if _, err := New(Config{Endpoint: refused.URL}).Complete(context.Background(), nil, Options{}); err == nil || calls != 1 {
+		t.Fatalf("400 sent %d times", calls)
+	}
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	if _, err := New(Config{Endpoint: gone.URL}).Complete(context.Background(), nil, Options{}); err == nil || !strings.Contains(err.Error(), "Cannot reach") {
+		t.Fatalf("closed server: %v", err)
+	}
+}
+
+func fastRetries(t *testing.T) {
+	saved := RetryDelays
+	RetryDelays = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { RetryDelays = saved })
 }

@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 // Role names a message's author.
@@ -249,12 +250,44 @@ const APIKeyHint = "Set it with --api-key or HACKL_API_KEY (in VS Code: Hackl: S
 // levels (Qwen4 has no medium) gets the request again without the effort,
 // so the model's default applies.
 func (b *OpenAI) Complete(ctx context.Context, messages []Message, o Options) (Completion, error) {
-	c, err := b.complete(ctx, messages, o)
+	c, err := b.retrying(ctx, messages, o)
 	var e *statusError
 	if err != nil && errors.As(err, &e) && e.status == 400 && strings.Contains(e.server, "reasoning_effort") && b.cfg.ReasoningEffort != "" && !b.noEffort.Swap(true) {
-		return b.complete(ctx, messages, o)
+		return b.retrying(ctx, messages, o)
 	}
 	return c, err
+}
+
+// RetryDelays space the attempts after a request that failed before any of
+// the answer arrived: a gateway restarting or a busy server recovers within
+// seconds, and ending the agent turn would lose its work.
+var RetryDelays = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second}
+
+func (b *OpenAI) retrying(ctx context.Context, messages []Message, o Options) (Completion, error) {
+	for attempt := 0; ; attempt++ {
+		c, err := b.complete(ctx, messages, o)
+		if err == nil || attempt >= len(RetryDelays) || !transient(err) {
+			return c, err
+		}
+		select {
+		case <-ctx.Done():
+			return c, err
+		case <-time.After(RetryDelays[attempt]):
+		}
+	}
+}
+
+type unreachableError struct{ err error }
+
+func (e *unreachableError) Error() string { return e.err.Error() }
+
+func transient(err error) bool {
+	var u *unreachableError
+	if errors.As(err, &u) {
+		return true
+	}
+	var s *statusError
+	return errors.As(err, &s) && (s.status == 429 || s.status == 502 || s.status == 503 || s.status == 504)
 }
 
 type statusError struct {
@@ -285,7 +318,7 @@ func (b *OpenAI) complete(ctx context.Context, messages []Message, o Options) (C
 		if ctx.Err() != nil {
 			return Completion{}, ctx.Err()
 		}
-		return Completion{}, fmt.Errorf("Cannot reach %s: %s. Start a server there, or choose another endpoint (--endpoint or HACKL_ENDPOINT).", b.endpoint, cause(err))
+		return Completion{}, &unreachableError{fmt.Errorf("Cannot reach %s: %s. Start a server there, or choose another endpoint (--endpoint or HACKL_ENDPOINT).", b.endpoint, cause(err))}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {

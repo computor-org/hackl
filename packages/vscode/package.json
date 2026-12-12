@@ -404,9 +404,9 @@
           },
           "hackl.reasoningEffort": {
             "type": "string",
-            "enum": ["", "low", "medium", "high", "xhigh", "off"],
-            "enumDescriptions": ["The model's own default (high for Qwen4)", "Short thinking", "Medium thinking, where the model knows it", "Thorough thinking, recommended for agent turns", "Longest thinking, for hard problems", "No thinking"],
-            "default": "",
+            "enum": ["low", "medium", "high", "xhigh", "off"],
+            "enumDescriptions": ["Short thinking", "Medium thinking. Models without this level, such as Qwen4, use their own default (high)", "Thorough thinking", "Longest thinking, for hard problems", "No thinking"],
+            "default": "medium",
             "order": 201,
             "description": "How much the model thinks, sent as reasoning_effort. A level the server does not know is dropped, and the model's default applies."
           },

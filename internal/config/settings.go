@@ -37,7 +37,7 @@ type Settings struct {
 
 // Defaults are the built-in settings.
 func Defaults() Settings {
-	return Settings{MaxToolFileChars: 12000, MaxToolCalls: 128, EnableThinking: true, ReasoningBudget: -1,
+	return Settings{MaxToolFileChars: 12000, MaxToolCalls: 128, EnableThinking: true, ReasoningBudget: -1, ReasoningEffort: "medium",
 		PersistSessions: true, CodexCommand: "codex", ToolCalls: "auto", MCP: map[string]any{}}
 }
 
