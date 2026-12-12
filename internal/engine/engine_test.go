@@ -489,3 +489,16 @@ func TestAHostStartsACrashedServerAgain(t *testing.T) {
 		t.Errorf("%q", said)
 	}
 }
+
+// A host that closes stops its server; the watch loop must not restart it.
+func TestAClosingHostDoesNotRestartItsServer(t *testing.T) {
+	isolated(t)
+	h := &Host{Mode: "leased", ownsEngine: true, closing: true, closed: make(chan struct{})}
+	config.WriteJSONAtomic(config.StateFile(config.EngineState), State{Alias: "a", PID: 999999, Managed: true})
+	h.reviveEngine(time.Now())
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.restarting || len(h.restarts) != 0 {
+		t.Fatal("restarted the server of a closing host")
+	}
+}

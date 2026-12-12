@@ -3,6 +3,7 @@
 ## 0.9.3
 
 - Autocomplete in VS Code no longer spins forever: starting the local model runs once in the background, and typing, which cancels each suggestion request, no longer aborts it. The status bar shows the model start with Splash's or llama.cpp's own progress, and nothing spins before the first suggestion in a file.
+- A server that stops because its last client left is no longer mistaken for a crash and started again.
 
 ## 0.9.2
 
