@@ -18,13 +18,20 @@ import (
 )
 
 // ACP serves the Agent Client Protocol on stdio.
+// editorLease is this process's hold on the managed engine, shared by its
+// sessions and the engine panel.
+var (
+	leaseMu     sync.Mutex
+	editorLease *engine.Lease
+)
+
 func ACP(a Args) (int, error) {
-	var mu sync.Mutex
-	var lease *engine.Lease
 	defer func() {
-		if lease != nil {
-			lease.Release()
+		leaseMu.Lock()
+		if editorLease != nil {
+			editorLease.Release()
 		}
+		leaseMu.Unlock()
 	}()
 	// Editors share the managed engine with the CLI: without a configured or
 	// running server, the first session takes a lease on it.
@@ -39,19 +46,19 @@ func ACP(a Args) (int, error) {
 			s.CodexModel = r.Model
 		}
 		if !r.Codex && !s.EndpointConfigured {
-			mu.Lock()
-			if lease == nil && engine.DetectServer(ctx) == nil {
+			leaseMu.Lock()
+			if editorLease == nil && engine.DetectServer(ctx) == nil {
 				l, err := engine.Acquire(ctx, engine.AcquireOptions{Kind: "editor", HostCommand: HostCommand(), Log: func(t string) { fmt.Fprintln(os.Stderr, t) }})
 				if err != nil {
-					mu.Unlock()
+					leaseMu.Unlock()
 					return nil, err
 				}
-				lease = l
+				editorLease = l
 			}
-			if lease != nil && lease.Status.Endpoint != "" {
-				s.Endpoint, s.EndpointConfigured = lease.Status.Endpoint, true
+			if editorLease != nil && editorLease.Status.Endpoint != "" {
+				s.Endpoint, s.EndpointConfigured = editorLease.Status.Endpoint, true
 			}
-			mu.Unlock()
+			leaseMu.Unlock()
 		}
 		return app.Open(ctx, app.Options{Cwd: r.Cwd, Settings: s, Codex: r.Codex, Ask: r.Ask})
 	}
@@ -63,7 +70,7 @@ func ACP(a Args) (int, error) {
 
 // editorMethods are Hackl's own ACP methods for the engine panel, the
 // backend picker and the MCP status.
-func editorMethods(ctx context.Context, method string, params json.RawMessage) (any, bool, error) {
+func editorMethods(ctx context.Context, method string, params json.RawMessage, notify func(string, any)) (any, bool, error) {
 	var p struct {
 		Alias, Key, Value, Command, Endpoint, APIKey string
 	}
@@ -89,12 +96,36 @@ func editorMethods(ctx context.Context, method string, params json.RawMessage) (
 		}
 		return c, true, err
 	case "_hackl/engine/pull":
-		path, err := m.Pull(ctx, p.Alias, func(string) {})
+		path, err := m.Pull(ctx, p.Alias, func(t string) { notify("_hackl/engine/log", map[string]any{"text": t}) })
 		return map[string]any{"path": path}, true, err
+	case "_hackl/engine/acquire":
+		leaseMu.Lock()
+		defer leaseMu.Unlock()
+		if editorLease == nil {
+			l, err := engine.Acquire(ctx, engine.AcquireOptions{Kind: "editor", HostCommand: HostCommand(),
+				Log: func(t string) { notify("_hackl/engine/log", map[string]any{"text": t}) }})
+			if err != nil {
+				return nil, true, err
+			}
+			editorLease = l
+		}
+		return editorLease.Status, true, nil
+	case "_hackl/engine/release":
+		leaseMu.Lock()
+		defer leaseMu.Unlock()
+		if editorLease != nil {
+			editorLease.Release()
+			editorLease = nil
+		}
+		return map[string]any{}, true, nil
 	case "_hackl/codex/detect":
 		return codex.Detect(p.Command), true, nil
 	case "_hackl/servers/probe":
-		return engine.ProbeAll(ctx, engine.Candidates(), p.APIKey), true, nil
+		candidates := engine.Candidates()
+		if p.Endpoint != "" {
+			candidates = []engine.Candidate{{Name: "configured", Endpoint: p.Endpoint}}
+		}
+		return engine.ProbeAll(ctx, candidates, p.APIKey), true, nil
 	case "_hackl/servers/models":
 		return engine.ListModels(ctx, p.Endpoint, p.APIKey), true, nil
 	}

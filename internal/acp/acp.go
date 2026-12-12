@@ -51,7 +51,7 @@ type Server struct {
 	sessions map[string]*session
 	next     int
 	// Extra answers methods beyond ACP, such as the engine controls.
-	Extra   func(ctx context.Context, method string, params json.RawMessage) (any, bool, error)
+	Extra   Extra
 	readFS  bool
 	writeFS bool
 }
@@ -73,10 +73,15 @@ var modes = []map[string]string{
 	{"id": "agent", "name": "Agent", "description": "Edits plus commands; risky ones ask first."},
 }
 
+// Extra answers a method beyond ACP; ok is false for methods it does not
+// know. notify sends progress notifications.
+type Extra func(ctx context.Context, method string, params json.RawMessage, notify func(method string, params any)) (result any, ok bool, err error)
+
 // Serve runs until the stream ends.
-func Serve(ctx context.Context, r io.Reader, w io.Writer, open Opener, extra func(context.Context, string, json.RawMessage) (any, bool, error)) error {
+func Serve(ctx context.Context, r io.Reader, w io.Writer, open Opener, extra Extra) error {
 	s := &Server{open: open, sessions: map[string]*session{}, Extra: extra}
 	s.conn = jsonrpc.New(jsonrpc.Lines(r, w), s.handle)
+	s.conn.CancelMethod = "$/cancel_request"
 	err := s.conn.Run(ctx)
 	s.mu.Lock()
 	for _, ss := range s.sessions {
@@ -159,7 +164,7 @@ func (s *Server) handle(ctx context.Context, method string, params json.RawMessa
 		return map[string]any{"ok": true, "message": msg}, nil
 	}
 	if s.Extra != nil {
-		if res, ok, err := s.Extra(ctx, method, params); ok {
+		if res, ok, err := s.Extra(ctx, method, params, func(m string, p any) { s.conn.Notify(m, p) }); ok {
 			return res, err
 		}
 	}

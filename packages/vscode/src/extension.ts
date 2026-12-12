@@ -1,4 +1,7 @@
 import * as vscode from "vscode";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import {
   ApprovalRequester,
   BasketBridge,
@@ -8,23 +11,23 @@ import {
   PromptHandlerArgs,
 } from "./chatSession";
 import { ChatViewProvider } from "./chatView";
-import { BackendChoice, buildBackend, normalizeBackendChoice, pickAvailableModel } from "@hackl/core";
-import { clearCodexDetectionCache, detectCodex, CodexDetection } from "@hackl/core";
 import { buildPromptContext, collectEditorContext } from "./context";
 import {
-  detectMaxContextTokens,
-  listModelIds,
-  LOCAL_SERVER_CANDIDATES,
-  probeAll,
-  ProbeResult,
+  BackendChoice,
+  HacklSessionRecord,
+  PromptMode,
+  filterAnnotationsForTargets,
+  newHacklSessionId,
+  normalizeApproval,
+  normalizeBackendChoice,
   normalizeOpenAIEndpoint,
+  persistHacklSession,
+  pickAvailableModel,
+  pruneSessionsOnDisk,
   requiresNonLocalEndpointApproval,
-  resolveChatTarget,
-} from "@hackl/core";
-import { shortModelLabel } from "@hackl/core";
-import { PromptMode, createMcpManager, detectVision, loadMcpServers, normalizeApproval, runHacklPrompt } from "@hackl/core";
-import type { McpManager, HacklConfig as CoreHacklConfig, SessionEvent } from "@hackl/core";
-import { createVsCodeWorkspaceHost } from "./workspaceTools";
+  shortModelLabel,
+} from "./shared";
+import { HacklAgent, type AgentEvent } from "./hackl";
 import { createDebugLog, disposeDebugLog } from "./debugLog";
 import {
   BasketService,
@@ -36,9 +39,7 @@ import {
   describeTarget,
 } from "./basket";
 import { HacklAnnotation, AnnotationController, parseAnnotationsFromAnswer } from "./annotations";
-import { filterAnnotationsForTargets, targetRevealLocation } from "@hackl/core";
 import { buildLastCommitTarget, buildStagedChangesTarget } from "./gitTargets";
-import { HacklSessionRecord, newHacklSessionId, persistHacklSession } from "@hackl/core";
 import { handleAnnotationReply, handleDeleteAnnotationThread, handleResolveAnnotationThread } from "./annotationCommands";
 import { readHacklConfig, hasUserConfigured } from "./config";
 import { resolveReviewTargets } from "./reviewTargets";
@@ -55,57 +56,47 @@ let annotationController: AnnotationController | undefined;
 let sessionFinishedEmitter: vscode.EventEmitter<HacklSessionRecord> | undefined;
 let extensionContext: vscode.ExtensionContext | undefined;
 let activationDebug: ReturnType<typeof createDebugLog> | undefined;
-const detectedContextCache = new Map<string, number | undefined>();
-const visionCache = new Map<string, Promise<boolean | undefined>>();
-
-// Once per server and model, so a turn costs no extra requests.
-function cachedVision(endpoint: string, model: string): Promise<boolean | undefined> {
-  const key = `${endpoint}\u0000${model}`;
-  let known = visionCache.get(key);
-  if (!known) {
-    known = detectVision(endpoint, model);
-    visionCache.set(key, known);
-  }
-  return known;
-}
+let agent: HacklAgent | undefined;
 let connectionConfigurationWriteDepth = 0;
 
-// MCP servers are spawned once and reused across turns; reconnected only when
-// the hackl.mcp setting changes (or via the Reconnect MCP Servers command).
-let mcpManager: McpManager | undefined;
-let mcpSignature = "";
-
-// Servers in ~/.config/hackl/config.json, shared with the CLI and web UI, under
-// the hackl.mcp setting, which wins on the same name.
-function enabledMcpServers(cfg: CoreHacklConfig): Record<string, unknown> {
-  return Object.fromEntries(Object.entries({ ...loadMcpServers(), ...cfg.mcp }).filter(([, server]) => server.enabled !== false));
+interface CodexDetection {
+  available: boolean;
+  command: string;
+  authMode: "chatgpt" | "apikey" | "none";
+  models: string[];
+  modelContextWindows: Record<string, number>;
+  error?: string;
 }
 
-async function ensureMcpManager(
-  cfg: CoreHacklConfig,
-  debug: ReturnType<typeof createDebugLog> | undefined,
-): Promise<McpManager | undefined> {
-  const servers = enabledMcpServers(cfg);
-  const signature = JSON.stringify(servers);
-  if (signature === mcpSignature && mcpManager) {
-    return Object.keys(servers).length ? mcpManager : undefined;
-  }
-  await mcpManager?.close();
-  mcpManager = undefined;
-  mcpSignature = signature;
-  if (Object.keys(servers).length === 0) {
-    return undefined;
-  }
-  const manager = createMcpManager({ debug });
-  await manager.connectAll(servers as CoreHacklConfig["mcp"]);
-  mcpManager = manager;
-  return manager;
+interface ProbeResult {
+  candidate: string;
+  endpoint: string;
+  ok: boolean;
+  model?: string;
+  ctx?: number;
 }
 
-async function reconnectMcpManager(): Promise<void> {
-  await mcpManager?.close();
-  mcpManager = undefined;
-  mcpSignature = "";
+function detectCodex(command: string): Promise<CodexDetection | undefined> {
+  return agent?.call<CodexDetection>("_hackl/codex/detect", { command }).catch(() => undefined) ?? Promise.resolve(undefined);
+}
+
+// Settings the binary takes from this editor instead of ~/.config/hackl.
+function agentSettings(): Record<string, unknown> {
+  const cfg = readHacklConfig();
+  const settings: Record<string, unknown> = {
+    maxToolFileChars: cfg.maxToolFileChars,
+    maxToolCalls: cfg.maxToolCalls,
+    enableThinking: cfg.enableThinking,
+    reasoningBudget: cfg.reasoningBudget,
+    codexCommand: cfg.codexCommand,
+    sandbox: cfg.sandbox,
+    mcp: cfg.mcp,
+  };
+  if (cfg.endpointConfigured) settings.endpoint = cfg.endpoint;
+  if (cfg.model) settings.model = cfg.model;
+  if (hasUserConfigured(vscode.workspace.getConfiguration("hackl").inspect<number>("maxContextTokens"))) settings.maxContextTokens = cfg.maxContextTokens;
+  if (cfg.privatePaths.length) settings.privatePaths = cfg.privatePaths;
+  return settings;
 }
 
 const API_KEY_SECRET = "hackl.apiKey";
@@ -175,8 +166,19 @@ export function activate(context: vscode.ExtensionContext): HacklApi {
     "hackl.doesNotSupportSecondarySidebar",
     !useSecondarySidebar,
   );
-  registerEngine(context);
   activationDebug = createDebugLog(readHacklConfig().debug);
+  const output = vscode.window.createOutputChannel("Hackl");
+  agent = new HacklAgent({
+    extensionPath: context.extensionPath,
+    binaryPath: () => vscode.workspace.getConfiguration("hackl").get<string>("binaryPath"),
+    apiKey: readApiKey,
+    settings: agentSettings,
+    log: (text) => output.appendLine(text),
+  });
+  context.subscriptions.push(output, agent, context.secrets.onDidChange((event) => {
+    if (event.key === API_KEY_SECRET) agent?.restart();
+  }));
+  registerEngine(context, agent);
   activationDebug?.("extension.activate", {
     activationEvents: context.extension.packageJSON?.activationEvents,
     activeEditor: vscode.window.activeTextEditor?.document.uri.toString(),
@@ -194,6 +196,7 @@ export function activate(context: vscode.ExtensionContext): HacklApi {
     currentChatState,
     basketBridge,
     () => resolveReviewTargets(basketService!),
+    async (root) => agent ? agent.undo(root) : { ok: false, message: "Hackl is not running." },
   );
   onEngineStatusChange(() => void chatViewProvider.postState());
   chatViewProvider.setBackendSetter(async (kind, model) => {
@@ -222,6 +225,7 @@ export function activate(context: vscode.ExtensionContext): HacklApi {
     vscode.window.registerWebviewViewProvider("hackl.chatActivitybar", chatViewProvider),
     vscode.window.registerWebviewViewProvider(ChatViewProvider.viewType, chatViewProvider),
     vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration("hackl") && !event.affectsConfiguration("hackl.autocomplete")) agent?.restart();
       if (connectionConfigurationWriteDepth > 0) return;
       const change = classifyHacklConfigurationChange(event);
       if (!change.connection) return;
@@ -291,17 +295,9 @@ function connectionCommands(context: vscode.ExtensionContext, chatViewProvider: 
       vscode.window.showInformationMessage("Hackl: trusted remote endpoints cleared.");
     }),
     vscode.commands.registerCommand("hackl.reconnectMcp", async () => {
-      await reconnectMcpManager();
-      const manager = await ensureMcpManager(readHacklConfig(), activationDebug);
-      const status = manager?.status() ?? [];
-      if (status.length === 0) {
-        vscode.window.showInformationMessage("Hackl: no MCP servers configured (hackl.mcp).");
-        return;
-      }
-      const summary = status
-        .map((server) => `${server.name}: ${server.state}${server.state === "connected" ? ` (${server.toolCount} tools)` : ""}`)
-        .join(", ");
-      vscode.window.showInformationMessage(`Hackl MCP: ${summary}`);
+      // MCP servers belong to the agent process; a new one connects them afresh.
+      agent?.restart();
+      vscode.window.showInformationMessage("Hackl: MCP servers reconnect with the next prompt.");
     }),
     vscode.commands.registerCommand("hackl.checkLocalServer", async () => {
       const probe = await runProbe();
@@ -309,9 +305,7 @@ function connectionCommands(context: vscode.ExtensionContext, chatViewProvider: 
       await chatViewProvider.postState();
     }),
     vscode.commands.registerCommand("hackl.refreshEndpoint", async () => {
-      detectedContextCache.clear();
-      visionCache.clear();
-      clearCodexDetectionCache();
+      agent?.restart();
       const probe = await runProbe();
       await reportProbe(probe);
       await chatViewProvider.postState();
@@ -341,8 +335,6 @@ async function refreshConnectionConfiguration(
   change: ReturnType<typeof classifyHacklConfigurationChange>,
   view: ChatViewProvider,
 ): Promise<void> {
-  detectedContextCache.clear();
-  if (change.codexDetection) clearCodexDetectionCache();
 
   const cfg = readHacklConfig();
   const stored = readBackendChoice();
@@ -356,7 +348,7 @@ async function refreshConnectionConfiguration(
   } else if (change.codexSelection && stored?.kind === "codex") {
     const detected = cfg.codexModel
       ? undefined
-      : await detectCodex({ command: cfg.codexCommand }).catch(() => undefined);
+      : await detectCodex(cfg.codexCommand);
     await writeBackendChoice({
       kind: "codex",
       model: cfg.codexModel || detected?.models[0] || stored.model,
@@ -382,7 +374,7 @@ async function refreshStatus(): Promise<void> {
   const cfg = readHacklConfig();
   const choice = readBackendChoice();
   if (choice?.kind === "codex" && cfg.codexEnabled) {
-    const codex = await detectCodex({ command: cfg.codexCommand }).catch(() => undefined);
+    const codex = await detectCodex(cfg.codexCommand);
     if (codex?.available && codex.authMode !== "none") {
       statusBarItem.text = `$(zap) Codex · ${shortModelLabel(choice.model)}`;
       statusBarItem.tooltip = `Hackl connected via codex app-server (${choice.model})`;
@@ -419,7 +411,7 @@ async function pickBackend(view: ChatViewProvider): Promise<void> {
     }
   }
   if (cfg.codexEnabled) {
-    const codex = await detectCodex({ command: cfg.codexCommand }).catch(() => undefined);
+    const codex = await detectCodex(cfg.codexCommand);
     if (codex?.available && codex.authMode !== "none") {
       for (const model of codex.models) {
         items.push({
@@ -521,29 +513,28 @@ function promptForPrimaryModel(current: string): Thenable<string | undefined> {
   }).then((value) => value === undefined ? undefined : value.trim());
 }
 
+// The key belongs to the configured endpoint alone; auto-discovered local
+// servers must not receive it.
+async function probe(endpoint: string, endpointConfigured: boolean): Promise<ProbeResult[]> {
+  const configured = endpointConfigured && endpoint;
+  const params = configured ? { endpoint, apiKey: await readApiKey() } : {};
+  return agent?.call<ProbeResult[]>("_hackl/servers/probe", params).catch(() => []) ?? [];
+}
+
 async function tryProbe(endpoint: string, endpointConfigured: boolean): Promise<ProbeResult | undefined> {
-  const candidates = endpointConfigured && endpoint
-    ? [{ name: "configured", endpoint }]
-    : LOCAL_SERVER_CANDIDATES;
-  // The key belongs to the configured endpoint alone; auto-discovered local
-  // servers must not receive it.
-  const results = await probeAll(candidates, fetch, endpointConfigured ? await readApiKey() : undefined);
-  return results.find((r) => r.ok);
+  return (await probe(endpoint, endpointConfigured)).find((r) => r.ok);
 }
 
 // Listing models needs the same credentials as chat: without the key an
 // authenticated endpoint answers 401 and the picker shows no model.
 async function listModels(endpoint: string, endpointConfigured: boolean): Promise<string[]> {
   const apiKey = endpointConfigured ? await readApiKey() : undefined;
-  return listModelIds(endpoint, fetch, apiKey).catch(() => []);
+  return (await agent?.call<string[] | null>("_hackl/servers/models", { endpoint, apiKey }).catch(() => [])) ?? [];
 }
 
 async function runProbe(): Promise<ProbeResult[]> {
   const cfg = readHacklConfig();
-  const candidates = cfg.endpointConfigured && cfg.endpoint
-    ? [{ name: "configured", endpoint: cfg.endpoint }]
-    : LOCAL_SERVER_CANDIDATES;
-  return probeAll(candidates, fetch, cfg.endpointConfigured ? await readApiKey() : undefined);
+  return probe(cfg.endpoint, cfg.endpointConfigured);
 }
 
 async function reportProbe(probes: ProbeResult[]): Promise<void> {
@@ -567,77 +558,38 @@ export async function deactivate(): Promise<void> {
   statusBarItem = undefined;
   basketService = undefined;
   annotationController = undefined;
-  void mcpManager?.close();
   await deactivateEngine();
-  mcpManager = undefined;
-  mcpSignature = "";
+  agent?.dispose();
+  agent = undefined;
   disposeDebugLog();
 }
 
-interface PromptTarget {
-  useCodex: boolean;
-  target: { endpoint: string; model: string };
-  apiKey?: string;
-  codexCommand: string;
-  codexDetection?: CodexDetection;
-}
-
-// The Codex model the user picked, or the local server and model.
-async function resolvePromptTarget(cfg: ReturnType<typeof readHacklConfig>): Promise<PromptTarget | { error: string }> {
+// The backend the user picked: a Codex model, or the local server.
+async function promptBackend(cfg: ReturnType<typeof readHacklConfig>): Promise<{ kind: "local" | "codex"; model?: string } | { error: string }> {
   const stored = readBackendChoice();
-  const useCodex = stored?.kind === "codex" && cfg.codexEnabled;
-  let codexCommand = cfg.codexCommand;
-  let codexDetection: CodexDetection | undefined;
-  let target: { endpoint: string; model: string };
-  let apiKey: string | undefined;
-  if (useCodex) {
-    codexDetection = await detectCodex({ command: cfg.codexCommand });
-    if (!codexDetection.available) {
-      return { error: `Codex is not available: ${codexDetection.error ?? "command not found"}` };
-    }
-    if (codexDetection.authMode === "none") {
-      return { error: "Codex is installed but not logged in. Run `codex login`, then try again." };
-    }
-    codexCommand = codexDetection.command;
-    const model = pickAvailableModel(codexDetection.models, stored?.model ?? readGlobalCodexModel());
-    if (!model) {
-      return { error: "Codex is installed but no Codex models are available." };
-    }
-    target = { endpoint: "codex", model };
-  } else {
-    await ensureEngineReady();
-    const preferredModel = cfg.model || (stored?.kind === "local" ? stored.model : "");
-    apiKey = await readApiKey();
-    target = await resolveChatTarget({
-      endpoint: cfg.endpoint,
-      endpointConfigured: cfg.endpointConfigured,
-      preferredModel,
-      apiKey,
-    });
+  if (stored?.kind !== "codex" || !cfg.codexEnabled) {
+    const model = cfg.model || (stored?.kind === "local" ? stored.model : "");
+    return { kind: "local", ...(model ? { model } : {}) };
   }
-  return { useCodex, target: target!, apiKey, codexCommand, codexDetection };
+  const codex = await detectCodex(cfg.codexCommand);
+  if (!codex?.available) return { error: `Codex is not available: ${codex?.error ?? "command not found"}` };
+  if (codex.authMode === "none") return { error: "Codex is installed but not logged in. Run `codex login`, then try again." };
+  const model = pickAvailableModel(codex.models, stored.model ?? readGlobalCodexModel());
+  if (!model) return { error: "Codex is installed but no Codex models are available." };
+  return { kind: "codex", model };
 }
 
 // Turn events the chat view shows: streamed text, phases, failed tools and the
 // context meter.
-function forwardSessionEvent(event: SessionEvent, progress: PromptHandlerArgs["progress"]): void {
-    if (event.type === "delta" || event.type === "phase") {
-      progress?.(event);
-      return;
-    }
-    if (event.type === "tool_result" && !event.ok) {
-      const target = event.args ? `${event.name} ${event.args}` : event.name;
-      progress?.({ type: "phase", text: `${target} failed: ${event.reason ?? "no reason given"}` });
-      return;
-    }
-    if (event.type === "token_budget") {
-      progress?.({
-        type: "phase",
-        text: "Context budget updated.",
-        inputTokens: event.inputTokens,
-        maxContextTokens: event.maxContextTokens,
-      });
-    }
+function forwardEvent(event: AgentEvent, progress: PromptHandlerArgs["progress"]): void {
+  if (event.type === "delta" || event.type === "phase") {
+    progress?.(event);
+  } else if (event.type === "tool_result" && !event.ok) {
+    const target = event.args ? `${event.name} ${event.args}` : event.name;
+    progress?.({ type: "phase", text: `${target} failed: ${event.reason ?? "no reason given"}` });
+  } else if (event.type === "token_budget") {
+    progress?.({ type: "phase", text: "Context budget updated.", inputTokens: event.inputTokens, maxContextTokens: event.maxContextTokens });
+  }
 }
 
 // Turns the answer's annotation block into comment threads on the targets.
@@ -659,6 +611,12 @@ function applyAnnotations(content: string, targets: HacklTarget[], model: string
   return created;
 }
 
+function emptyFolder(): string {
+  const dir = path.join(os.tmpdir(), "hackl-no-folder");
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
 async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
   const { prompt, history = [], mode = "ask", progress, requestApproval, signal } = args;
   const targets: HacklTarget[] = args.targets ?? [];
@@ -667,85 +625,41 @@ async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
   progress?.({ type: "phase", text: "Preprocessing prompt..." });
   const cfg = readHacklConfig();
   const endpointApproval = await requireEndpointApproval(cfg.endpoint, cfg.endpointConfigured, requestApproval);
-  if (endpointApproval) {
-    return endpointApproval;
-  }
-  const resolved = await resolvePromptTarget(cfg);
-  if ("error" in resolved) return { content: resolved.error };
-  const { useCodex, target, apiKey, codexCommand, codexDetection } = resolved;
-  progress?.({ type: "target", endpoint: target.endpoint, model: target.model });
-  const maxToolFileChars = cfg.maxToolFileChars;
+  if (endpointApproval) return endpointApproval;
+  const backend = await promptBackend(cfg);
+  if ("error" in backend) return { content: backend.error };
+  if (!agent) return { content: "Hackl is not running." };
+  // Without a folder the agent works in an empty one: it can answer over the
+  // attached context but finds no files.
+  const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? emptyFolder();
   const debug = createDebugLog(cfg.debug);
-  const codexMaxContext = useCodex ? codexDetection?.modelContextWindows[target.model] : undefined;
-  const detectedMaxContext = !useCodex
-    ? await getDetectedMaxContext(target.endpoint, target.model)
-    : undefined;
-  const maxContextTokens = useCodex
-    ? (codexMaxContext ?? cfg.maxContextTokens)
-    : (detectedMaxContext ?? cfg.maxContextTokens ?? 32768);
-  const enableThinking = cfg.enableThinking;
-  const reasoningBudget = cfg.reasoningBudget;
-  debug?.("prompt.start", {
-    mode,
-    endpoint: target.endpoint,
-    model: target.model,
-    maxToolFileChars,
-    enableThinking,
-    reasoningBudget,
-    targets: targets.length,
-    createAnnotations,
-  });
-  const contextText = buildPromptContext(collectEditorContext(), { maxToolFileChars });
-  const mcp = await ensureMcpManager(cfg, debug);
-  const choiceForCall: BackendChoice = useCodex
-    ? { kind: "codex", model: target.model }
-    : { kind: "local", endpoint: target.endpoint, model: target.model };
-  // One backend per prompt; Codex's app-server child ends with the prompt.
-  const backend = buildBackend({
-    choice: choiceForCall,
-    enableThinking,
-    reasoningBudget,
-    apiKey,
-    codexCommand,
-    cwd: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
-    clientVersion: extensionContext?.extension.packageJSON?.version,
-  });
-  const answer = await runHacklPrompt({
-    backend,
-    workspace: createVsCodeWorkspaceHost(),
-    config: {
-      maxToolFileChars,
-      maxContextTokens,
-      sandbox: cfg.sandbox,
-      remoteBackend: useCodex || requiresNonLocalEndpointApproval(target.endpoint),
-      privatePaths: cfg.privatePaths,
-      vision: useCodex ? undefined : await cachedVision(target.endpoint, target.model),
-    },
-    mcp,
-    requestApproval,
-    debug,
-  }, {
+  debug?.("prompt.start", { mode, backend, targets: targets.length, createAnnotations });
+  const answer = await agent.prompt(root, {
     prompt,
-    contextText,
-    history,
     mode,
+    history,
+    context: buildPromptContext(collectEditorContext(), { maxToolFileChars: cfg.maxToolFileChars }),
     targets,
     createAnnotations,
-    maxToolCalls: cfg.maxToolCalls,
-    signal,
     images: options.images,
-  }, (event) => forwardSessionEvent(event, progress)).finally(() => backend.dispose?.());
+    maxToolCalls: cfg.maxToolCalls,
+    backend,
+    onEvent: (event) => forwardEvent(event, progress),
+    requestApproval: (request) => requestApproval(request),
+    signal,
+  });
   debug?.("prompt.answer", answer);
-
+  const model = answer.model ?? backend.model ?? "";
+  if (answer.endpoint) progress?.({ type: "target", endpoint: answer.endpoint, model });
   const result: ChatAnswer = { content: answer.content, reasoning: answer.reasoning, transcript: answer.transcript };
-  const createdAnnotations = createAnnotations ? applyAnnotations(answer.content, targets, target.model) : [];
+  const createdAnnotations = createAnnotations ? applyAnnotations(answer.content, targets, model) : [];
   if (createdAnnotations.length) result.annotations = createdAnnotations;
   if (createAnnotations && !signal?.aborted) {
     void emitHacklSession({
       mode,
-      endpoint: target.endpoint,
-      model: target.model,
-      backendKind: useCodex ? "codex" : "local",
+      endpoint: answer.endpoint ?? "",
+      model,
+      backendKind: backend.kind,
       targets,
       answer: answer.content,
       annotations: createdAnnotations,
@@ -758,7 +672,6 @@ async function pruneSessionsAtStartup(): Promise<void> {
   const root = extensionContext?.globalStorageUri.fsPath;
   if (!root) return;
   try {
-    const { pruneSessionsOnDisk } = await import("@hackl/core");
     await pruneSessionsOnDisk(root, 200);
   } catch {
     // best-effort
@@ -832,9 +745,7 @@ async function requireEndpointApproval(
 
 async function currentChatState(): Promise<ChatState> {
   const cfg = readHacklConfig();
-  const codex = cfg.codexEnabled
-    ? await detectCodex({ command: cfg.codexCommand }).catch(() => undefined)
-    : undefined;
+  const codex = cfg.codexEnabled ? await detectCodex(cfg.codexCommand) : undefined;
   // Probe the configured endpoint even when it is non-local: a /models probe
   // sends no user content, and the send-time approval gate below remains the
   // privacy boundary. Skipping the probe here made a reachable non-local
@@ -915,14 +826,4 @@ function buildBackendsState(
     },
     current: { kind: current.kind, model: current.model || undefined },
   };
-}
-
-async function getDetectedMaxContext(endpoint: string, model?: string): Promise<number | undefined> {
-  const cacheKey = `${endpoint}\n${model ?? ""}`;
-  if (detectedContextCache.has(cacheKey)) {
-    return detectedContextCache.get(cacheKey);
-  }
-  const detected = await detectMaxContextTokens(endpoint, fetch, model).catch(() => undefined);
-  detectedContextCache.set(cacheKey, detected);
-  return detected;
 }

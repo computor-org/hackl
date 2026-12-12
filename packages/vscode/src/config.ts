@@ -1,12 +1,16 @@
 import * as vscode from "vscode";
-import { normalizeMcpServers, DEFAULT_MAX_TOOL_CALLS, parsePrivatePaths, parseSandboxConfig } from "@hackl/core";
-import type { HacklConfig, AutocompleteConfig, SandboxConfig } from "@hackl/core";
-import { multiLineSetting } from "./fimPolicy";
-export type { HacklConfig, AutocompleteConfig } from "@hackl/core";
+import type { HacklConfig } from "./shared";
+export type { HacklConfig, AutocompleteConfig } from "./shared";
+
+export function multiLineSetting(value: unknown): "auto" | "always" | "off" {
+  if (value === true) return "always";
+  if (value === false) return "off";
+  return value === "always" || value === "off" ? value : "auto";
+}
 
 const DEFAULTS = {
   maxToolFileChars: 12000,
-  maxToolCalls: DEFAULT_MAX_TOOL_CALLS,
+  maxToolCalls: 128,
   maxContextTokens: 32768,
   enableThinking: false,
   reasoningBudget: 4096,
@@ -77,22 +81,23 @@ export function readHacklConfig(): HacklConfig {
       contextFiles: Math.max(0, Math.min(10, c.get<number>("autocomplete.contextFiles", DEFAULTS.autocompleteContextFiles))),
       disabledLanguages: stringList(c.get<unknown>("autocomplete.disabledLanguages", DEFAULTS.autocompleteDisabledLanguages)),
     },
-    mcp: normalizeMcpServers(c.get<Record<string, unknown>>("mcp", {})),
+    mcp: c.get<Record<string, unknown>>("mcp", {}) ?? {},
     sandbox: readSandbox(c),
-    privatePaths: parsePrivatePaths(c.inspect<string[]>("privatePaths")?.globalValue),
+    privatePaths: stringList(c.inspect<string[]>("privatePaths")?.globalValue),
   };
 }
 
 // Only the user's own settings count: an opened folder must not switch its own
 // sandbox off through .vscode/settings.json.
-function readSandbox(c: vscode.WorkspaceConfiguration): SandboxConfig {
+function readSandbox(c: vscode.WorkspaceConfiguration): Record<string, unknown> {
   const user = <T>(key: string): T | undefined => c.inspect<T>(key)?.globalValue;
-  return parseSandboxConfig({
+  const values: Record<string, unknown> = {
     mode: user<string>("sandbox.mode"),
     network: user<boolean>("sandbox.network"),
     wrapper: user<string[]>("sandbox.wrapper"),
     writable: user<string[]>("sandbox.writable"),
-  });
+  };
+  return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
 }
 
 function stringList(value: unknown): string[] {

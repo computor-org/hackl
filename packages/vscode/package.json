@@ -343,24 +343,30 @@
         "title": "Hackl: Connection",
         "order": 10,
         "properties": {
-        "hackl.endpoint": {
-          "type": "string",
-          "default": "",
-          "order": 10,
-          "markdownDescription": "Primary OpenAI-compatible server address for chat, agent work, and—by default—autocomplete. `/v1` is optional for a bare host such as `http://localhost:8080`. Leave empty to auto-discover llama.cpp on port 8080 or LM Studio on port 1234. Chat asks once before trusting a configured non-loopback endpoint."
-        },
-        "hackl.model": {
-          "type": "string",
-          "default": "",
-          "order": 20,
-          "markdownDescription": "Primary model ID for the endpoint above. You can edit it here or select it from Hackl's model dropdown. Leave empty to use the first model reported by the endpoint. Autocomplete reuses this model unless an advanced override is set below."
-        },
-        "hackl.engine.enabled": {
-          "type": "boolean",
-          "default": true,
-          "order": 25,
-          "markdownDescription": "Let this VS Code window participate in Hackl's temporary managed llama.cpp session. This setting is global and persists across restarts. Turning it off releases VS Code's lease."
-        }
+          "hackl.binaryPath": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "markdownDescription": "Path to the `hackl` binary. Empty uses a `hackl` on `PATH` of the matching version, else the copy shipped with the extension."
+          },
+          "hackl.endpoint": {
+            "type": "string",
+            "default": "",
+            "order": 10,
+            "markdownDescription": "Primary OpenAI-compatible server address for chat, agent work, and—by default—autocomplete. `/v1` is optional for a bare host such as `http://localhost:8080`. Leave empty to auto-discover llama.cpp on port 8080 or LM Studio on port 1234. Chat asks once before trusting a configured non-loopback endpoint."
+          },
+          "hackl.model": {
+            "type": "string",
+            "default": "",
+            "order": 20,
+            "markdownDescription": "Primary model ID for the endpoint above. You can edit it here or select it from Hackl's model dropdown. Leave empty to use the first model reported by the endpoint. Autocomplete reuses this model unless an advanced override is set below."
+          },
+          "hackl.engine.enabled": {
+            "type": "boolean",
+            "default": true,
+            "order": 25,
+            "markdownDescription": "Let this VS Code window participate in Hackl's temporary managed llama.cpp session. This setting is global and persists across restarts. Turning it off releases VS Code's lease."
+          }
         }
       },
       {
@@ -369,40 +375,40 @@
         "title": "Hackl: Agent and Context",
         "order": 30,
         "properties": {
-        "hackl.maxToolFileChars": {
-          "type": "number",
-          "default": 12000,
-          "minimum": 1000,
-          "order": 210,
-          "description": "Maximum characters returned by one read_file tool call."
-        },
-        "hackl.maxToolCalls": {
-          "type": "number",
-          "default": 128,
-          "minimum": 1,
-          "order": 220,
-          "description": "Tool-call budget for one agent turn. The agent stops and answers once it reaches this many tool calls (read, search, edit, command, MCP)."
-        },
-        "hackl.maxContextTokens": {
-          "type": "number",
-          "default": 32768,
-          "minimum": 1024,
-          "order": 30,
-          "description": "Fallback context window used when the configured server does not report one. A live server-reported context always wins. Hackl compacts below that effective limit."
-        },
-        "hackl.enableThinking": {
-          "type": "boolean",
-          "default": false,
-          "order": 200,
-          "description": "Allow model thinking/reasoning when the local OpenAI-compatible server supports this switch."
-        },
-        "hackl.reasoningBudget": {
-          "type": "number",
-          "default": 4096,
-          "minimum": -1,
-          "order": 201,
-          "description": "Token cap on hidden reasoning when thinking is enabled, sent per request as thinking_budget_tokens. Stops a thinking model from looping through the whole turn in agent mode. -1 is unrestricted, 0 ends thinking immediately. llama.cpp honors this only when its server was started without --reasoning-budget; otherwise pass --reasoning-budget on the server."
-        }
+          "hackl.maxToolFileChars": {
+            "type": "number",
+            "default": 12000,
+            "minimum": 1000,
+            "order": 210,
+            "description": "Maximum characters returned by one read_file tool call."
+          },
+          "hackl.maxToolCalls": {
+            "type": "number",
+            "default": 128,
+            "minimum": 1,
+            "order": 220,
+            "description": "Tool-call budget for one agent turn. The agent stops and answers once it reaches this many tool calls (read, search, edit, command, MCP)."
+          },
+          "hackl.maxContextTokens": {
+            "type": "number",
+            "default": 32768,
+            "minimum": 1024,
+            "order": 30,
+            "description": "Fallback context window used when the configured server does not report one. A live server-reported context always wins. Hackl compacts below that effective limit."
+          },
+          "hackl.enableThinking": {
+            "type": "boolean",
+            "default": false,
+            "order": 200,
+            "description": "Allow model thinking/reasoning when the local OpenAI-compatible server supports this switch."
+          },
+          "hackl.reasoningBudget": {
+            "type": "number",
+            "default": 4096,
+            "minimum": -1,
+            "order": 201,
+            "description": "Token cap on hidden reasoning when thinking is enabled, sent per request as thinking_budget_tokens. Stops a thinking model from looping through the whole turn in agent mode. -1 is unrestricted, 0 ends thinking immediately. llama.cpp honors this only when its server was started without --reasoning-budget; otherwise pass --reasoning-budget on the server."
+          }
         }
       },
       {
@@ -411,106 +417,128 @@
         "title": "Hackl: Autocomplete",
         "order": 20,
         "properties": {
-        "hackl.privatePaths": {
-          "type": "array",
-          "items": { "type": "string" },
-          "default": [],
-          "scope": "application",
-          "markdownDescription": "Folders Hackl never sends to a remote model (Codex, a hosted gateway such as OpenRouter). A workspace under one of them works only with a local model. `~` means your home folder. User settings only."
-        },
-        "hackl.sandbox.mode": {
-          "type": "string",
-          "enum": ["auto", "bwrap", "seatbelt", "wrapper", "off"],
-          "default": "auto",
-          "scope": "application",
-          "markdownDescription": "Isolation for commands the agent runs. `auto` uses bubblewrap on Linux and WSL2 and Seatbelt on macOS: commands read everything but write only to the workspace and temp directories. `wrapper` runs every command through `hackl.sandbox.wrapper`. User settings only; a workspace cannot change it."
-        },
-        "hackl.sandbox.network": {
-          "type": "boolean",
-          "default": true,
-          "scope": "application",
-          "description": "Let sandboxed commands reach the network. When off, only localhost stays reachable on macOS and nothing on Linux."
-        },
-        "hackl.sandbox.wrapper": {
-          "type": "array",
-          "items": { "type": "string" },
-          "default": [],
-          "scope": "application",
-          "markdownDescription": "Command prefix for `wrapper` mode (also used by `auto` when set). `{cwd}` becomes the workspace path. Examples: `[\"wsl.exe\", \"--cd\", \"{cwd}\", \"-e\"]` for WSL2 from Windows, `[\"incus\", \"exec\", \"ai\", \"--cwd\", \"{cwd}\", \"--\"]` for an Incus container."
-        },
-        "hackl.sandbox.writable": {
-          "type": "array",
-          "items": { "type": "string" },
-          "default": [],
-          "scope": "application",
-          "markdownDescription": "Further absolute paths sandboxed commands may write to, for example `~/.cache` for build caches."
-        },
-        "hackl.autocomplete.enabled": {
-          "type": "boolean",
-          "default": true,
-          "order": 100,
-          "description": "Enable inline FIM autocomplete. On by default. When hackl.autocomplete.endpoint is empty, autocomplete reuses the chat endpoint and hackl.model, so one selected Qwen model can serve both chat and completion, including through a routed gateway."
-        },
-        "hackl.autocomplete.endpoint": {
-          "type": "string",
-          "default": "",
-          "order": 110,
-          "markdownDescription": "**Advanced override.** Dedicated llama.cpp-compatible endpoint for autocomplete only. Leave empty to reuse `hackl.endpoint`. Set this only when autocomplete should use a genuinely separate server."
-        },
-        "hackl.autocomplete.model": {
-          "type": "string",
-          "default": "",
-          "order": 120,
-          "markdownDescription": "**Advanced override.** Model ID for the dedicated autocomplete endpoint. This applies only when `hackl.autocomplete.endpoint` is set; otherwise Hackl reuses `hackl.model`."
-        },
-        "hackl.autocomplete.maxTokens": {
-          "type": "number",
-          "default": 128,
-          "minimum": 8,
-          "order": 130,
-          "description": "Maximum tokens to predict per inline suggestion. A block of 16 lines needs about 128."
-        },
-        "hackl.autocomplete.debounceMs": {
-          "type": "number",
-          "default": 120,
-          "minimum": 0,
-          "order": 140,
-          "description": "Pause after the last keystroke before requesting a suggestion. Typing along a shown suggestion needs no request."
-        },
-        "hackl.autocomplete.multiLine": {
-          "type": "string",
-          "enum": ["auto", "always", "off"],
-          "enumDescriptions": [
-            "A whole block after a block opener ({, :, =>, do) or on an empty line, otherwise one line.",
-            "Always allow blocks.",
-            "One line only, for example for students who should write the code themselves."
-          ],
-          "default": "auto",
-          "order": 150,
-          "description": "Length of inline suggestions."
-        },
-        "hackl.autocomplete.maxPredictMs": {
-          "type": "number",
-          "default": 1000,
-          "minimum": 50,
-          "order": 160,
-          "description": "Server-side time limit in milliseconds for generating one suggestion. One line stops at its line break well before this."
-        },
-        "hackl.autocomplete.contextFiles": {
-          "type": "number",
-          "default": 3,
-          "minimum": 0,
-          "maximum": 10,
-          "order": 170,
-          "description": "Add the most similar code from this many other recently used files of the same language to the prompt, as Copilot does. Works with llama.cpp's /infill. 0 turns it off."
-        },
-        "hackl.autocomplete.disabledLanguages": {
-          "type": "array",
-          "items": { "type": "string" },
-          "default": ["plaintext", "markdown", "scminput"],
-          "order": 180,
-          "description": "Language IDs without inline suggestions."
-        }
+          "hackl.privatePaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "scope": "application",
+            "markdownDescription": "Folders Hackl never sends to a remote model (Codex, a hosted gateway such as OpenRouter). A workspace under one of them works only with a local model. `~` means your home folder. User settings only."
+          },
+          "hackl.sandbox.mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "bwrap",
+              "seatbelt",
+              "wrapper",
+              "off"
+            ],
+            "default": "auto",
+            "scope": "application",
+            "markdownDescription": "Isolation for commands the agent runs. `auto` uses bubblewrap on Linux and WSL2 and Seatbelt on macOS: commands read everything but write only to the workspace and temp directories. `wrapper` runs every command through `hackl.sandbox.wrapper`. User settings only; a workspace cannot change it."
+          },
+          "hackl.sandbox.network": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "description": "Let sandboxed commands reach the network. When off, only localhost stays reachable on macOS and nothing on Linux."
+          },
+          "hackl.sandbox.wrapper": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "scope": "application",
+            "markdownDescription": "Command prefix for `wrapper` mode (also used by `auto` when set). `{cwd}` becomes the workspace path. Examples: `[\"wsl.exe\", \"--cd\", \"{cwd}\", \"-e\"]` for WSL2 from Windows, `[\"incus\", \"exec\", \"ai\", \"--cwd\", \"{cwd}\", \"--\"]` for an Incus container."
+          },
+          "hackl.sandbox.writable": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "scope": "application",
+            "markdownDescription": "Further absolute paths sandboxed commands may write to, for example `~/.cache` for build caches."
+          },
+          "hackl.autocomplete.enabled": {
+            "type": "boolean",
+            "default": true,
+            "order": 100,
+            "description": "Enable inline FIM autocomplete. On by default. When hackl.autocomplete.endpoint is empty, autocomplete reuses the chat endpoint and hackl.model, so one selected Qwen model can serve both chat and completion, including through a routed gateway."
+          },
+          "hackl.autocomplete.endpoint": {
+            "type": "string",
+            "default": "",
+            "order": 110,
+            "markdownDescription": "**Advanced override.** Dedicated llama.cpp-compatible endpoint for autocomplete only. Leave empty to reuse `hackl.endpoint`. Set this only when autocomplete should use a genuinely separate server."
+          },
+          "hackl.autocomplete.model": {
+            "type": "string",
+            "default": "",
+            "order": 120,
+            "markdownDescription": "**Advanced override.** Model ID for the dedicated autocomplete endpoint. This applies only when `hackl.autocomplete.endpoint` is set; otherwise Hackl reuses `hackl.model`."
+          },
+          "hackl.autocomplete.maxTokens": {
+            "type": "number",
+            "default": 128,
+            "minimum": 8,
+            "order": 130,
+            "description": "Maximum tokens to predict per inline suggestion. A block of 16 lines needs about 128."
+          },
+          "hackl.autocomplete.debounceMs": {
+            "type": "number",
+            "default": 120,
+            "minimum": 0,
+            "order": 140,
+            "description": "Pause after the last keystroke before requesting a suggestion. Typing along a shown suggestion needs no request."
+          },
+          "hackl.autocomplete.multiLine": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "always",
+              "off"
+            ],
+            "enumDescriptions": [
+              "A whole block after a block opener ({, :, =>, do) or on an empty line, otherwise one line.",
+              "Always allow blocks.",
+              "One line only, for example for students who should write the code themselves."
+            ],
+            "default": "auto",
+            "order": 150,
+            "description": "Length of inline suggestions."
+          },
+          "hackl.autocomplete.maxPredictMs": {
+            "type": "number",
+            "default": 1000,
+            "minimum": 50,
+            "order": 160,
+            "description": "Server-side time limit in milliseconds for generating one suggestion. One line stops at its line break well before this."
+          },
+          "hackl.autocomplete.contextFiles": {
+            "type": "number",
+            "default": 3,
+            "minimum": 0,
+            "maximum": 10,
+            "order": 170,
+            "description": "Add the most similar code from this many other recently used files of the same language to the prompt, as Copilot does. Works with llama.cpp's /infill. 0 turns it off."
+          },
+          "hackl.autocomplete.disabledLanguages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [
+              "plaintext",
+              "markdown",
+              "scminput"
+            ],
+            "order": 180,
+            "description": "Language IDs without inline suggestions."
+          }
         }
       },
       {
@@ -519,18 +547,18 @@
         "title": "Hackl: General",
         "order": 60,
         "properties": {
-        "hackl.debug": {
-          "type": "boolean",
-          "default": false,
-          "order": 510,
-          "description": "Write Hackl prompt and tool-loop diagnostics to the Hackl Debug output channel and the VS Code Extension Host debug console."
-        },
-        "hackl.persistSessions": {
-          "type": "boolean",
-          "default": true,
-          "order": 230,
-          "description": "Persist completed Hackl sessions (when annotations are requested) as JSON files in VS Code extension storage."
-        }
+          "hackl.debug": {
+            "type": "boolean",
+            "default": false,
+            "order": 510,
+            "description": "Write Hackl prompt and tool-loop diagnostics to the Hackl Debug output channel and the VS Code Extension Host debug console."
+          },
+          "hackl.persistSessions": {
+            "type": "boolean",
+            "default": true,
+            "order": 230,
+            "description": "Persist completed Hackl sessions (when annotations are requested) as JSON files in VS Code extension storage."
+          }
         }
       },
       {
@@ -539,24 +567,24 @@
         "title": "Hackl: Codex",
         "order": 40,
         "properties": {
-        "hackl.codex.enabled": {
-          "type": "boolean",
-          "default": true,
-          "order": 300,
-          "description": "Enable the Codex CLI backend. When enabled, Hackl auto-detects `codex` on PATH and offers it alongside the local OpenAI-compatible backend."
-        },
-        "hackl.codex.command": {
-          "type": "string",
-          "default": "codex",
-          "order": 310,
-          "description": "Command used to invoke the Codex CLI. Override if codex is installed at a non-standard location."
-        },
-        "hackl.codex.model": {
-          "type": "string",
-          "default": "",
-          "order": 320,
-          "description": "Last-selected Codex model. Set automatically when picking a model from the chat dropdown."
-        }
+          "hackl.codex.enabled": {
+            "type": "boolean",
+            "default": true,
+            "order": 300,
+            "description": "Enable the Codex CLI backend. When enabled, Hackl auto-detects `codex` on PATH and offers it alongside the local OpenAI-compatible backend."
+          },
+          "hackl.codex.command": {
+            "type": "string",
+            "default": "codex",
+            "order": 310,
+            "description": "Command used to invoke the Codex CLI. Override if codex is installed at a non-standard location."
+          },
+          "hackl.codex.model": {
+            "type": "string",
+            "default": "",
+            "order": 320,
+            "description": "Last-selected Codex model. Set automatically when picking a model from the chat dropdown."
+          }
         }
       },
       {
@@ -565,13 +593,13 @@
         "title": "Hackl: MCP",
         "order": 50,
         "properties": {
-        "hackl.mcp": {
-          "type": "object",
-          "default": {},
-          "order": 400,
-          "markdownDescription": "Model Context Protocol servers, by name. Each value is either a local server `{ \"type\": \"local\", \"command\": [\"helpy\", \"mcp-stdio\"], \"environment\": {}, \"enabled\": true }` or a remote one `{ \"type\": \"remote\", \"url\": \"https://host/mcp\", \"headers\": {}, \"enabled\": true }`. Their tools are offered to chat/agent and approved per call. Run `Hackl: Reconnect MCP Servers` after changing this.",
-          "additionalProperties": true
-        }
+          "hackl.mcp": {
+            "type": "object",
+            "default": {},
+            "order": 400,
+            "markdownDescription": "Model Context Protocol servers, by name. Each value is either a local server `{ \"type\": \"local\", \"command\": [\"helpy\", \"mcp-stdio\"], \"environment\": {}, \"enabled\": true }` or a remote one `{ \"type\": \"remote\", \"url\": \"https://host/mcp\", \"headers\": {}, \"enabled\": true }`. Their tools are offered to chat/agent and approved per call. Run `Hackl: Reconnect MCP Servers` after changing this.",
+            "additionalProperties": true
+          }
         }
       }
     ],
@@ -634,7 +662,6 @@
     "smoke:openai": "npm run compile && node scripts/smoke-openai-compatible.mjs"
   },
   "devDependencies": {
-    "@hackl/core": "*",
     "@playwright/test": "^1.64.1",
     "@types/node": "^22.20.5",
     "@types/vscode": "~1.138.0",

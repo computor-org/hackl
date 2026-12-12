@@ -1,4 +1,13 @@
-import type { EngineSessionStatus } from "@hackl/core";
+export interface EngineSessionStatus {
+  state: "starting" | "running-managed" | "running-external" | "stopped";
+  hostMode?: "foreground" | "leased";
+  endpoint?: string;
+  alias?: string;
+  model?: string;
+  pid?: number;
+  owner?: string;
+  leases: number;
+}
 
 export interface EngineStatusDisplay {
   text: string;

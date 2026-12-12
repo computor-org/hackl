@@ -2,7 +2,6 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 
 const { BasketService, annotationLineRangesFromDiff, createStagedChangesTarget, truncate, describeTarget } = require("../dist/basket.js");
-const { buildHacklMessages } = require("@hackl/core/prompt");
 const { parseAnnotationsFromAnswer } = require("../dist/annotations.js");
 
 function makeSourceTarget(overrides = {}) {
@@ -78,37 +77,6 @@ test("describeTarget produces compact labels", () => {
   );
 });
 
-test("buildHacklMessages includes targets when supplied", () => {
-  const messages = buildHacklMessages(
-    "explain",
-    "ctx",
-    [],
-    "ask",
-    { targets: [makeSourceTarget()] },
-  );
-  const body = messages[messages.length - 1].content;
-  assert.match(body, /basket:/);
-  assert.match(body, /id=src-1 src a\.ts:1-5/);
-});
-
-test("buildHacklMessages handles staged-diff target", () => {
-  const staged = {
-    id: "staged-1",
-    addedAt: 1,
-    kind: "staged-changes",
-    workspaceRoot: "/r",
-    files: ["a.ts", "b.ts"],
-    diff: "diff --git a/a.ts b/a.ts\n@@\n-x\n+y",
-    diffTruncated: false,
-  };
-  const messages = buildHacklMessages("review", "[no editor context]", [], "ask", { targets: [staged] });
-  const body = messages[messages.length - 1].content;
-  assert.match(body, /staged-diff files=2/);
-  assert.match(body, /truncated=no/);
-  assert.match(body, /workspace=\/r/);
-  assert.match(body, /a\.ts uri=file:\/\/\/r\/a\.ts/);
-});
-
 test("createStagedChangesTarget stores visible diff hunk ranges for annotation validation", () => {
   const diff = [
     "diff --git a/src/a.ts b/src/a.ts",
@@ -130,17 +98,6 @@ test("createStagedChangesTarget stores visible diff hunk ranges for annotation v
   assert.deepEqual(target.metadata.annotationLineRanges, [
     { uri: "file:///repo/src/a.ts", startLine: 10, endLine: 13 },
   ]);
-});
-
-test("buildHacklMessages appends annotation output instructions when createAnnotations is true", () => {
-  const messages = buildHacklMessages("explain", "ctx", [], "ask", {
-    createAnnotations: true,
-  });
-  const body = messages[messages.length - 1].content;
-  assert.match(body, /annotations requested/);
-  assert.match(body, /exactly one fenced block tagged ```hackl-annotations containing JSON only/);
-  assert.match(body, /emit \[\]/);
-  assert.match(messages[0].content, /Local code helper/);
 });
 
 test("parseAnnotationsFromAnswer extracts exact hackl-annotations fenced JSON", () => {
