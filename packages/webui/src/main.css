@@ -37,6 +37,8 @@ body {
 
 #brand { font-weight: 600; }
 .spacer { flex: 1; }
+[hidden] { display: none !important; }
+
 .muted { color: var(--muted); font-size: 12px; }
 
 #engine-panel {
