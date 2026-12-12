@@ -57,6 +57,7 @@ type Commands struct {
 
 const (
 	defaultCommandTimeout = 120 * time.Second
+	opaqueReason          = "The line uses shell features Hackl cannot check, such as variables or here-documents. It runs in the sandbox."
 	chainRefusal          = "Only plain commands joined by &&, ||, ; or | and redirections to files run in Agent mode. $(...), backticks, variables, here-documents and & need Yolo mode."
 )
 
@@ -100,13 +101,23 @@ func (c *Commands) Run(ctx context.Context, r RunCommandRequest) Result {
 	var verdict policy.Result
 	var line string
 	shell := false
-	if policy.LooksLikeShellLine(words) {
+	// A whole line in cmd with quotes, such as grep -n "a b" f, is a shell
+	// line too: run as one argv entry it named a program that does not exist.
+	if policy.LooksLikeShellLine(words) || len(r.Args) == 0 && strings.ContainsAny(r.Cmd, " \t") {
 		line = strings.Join(words, " ")
 		chain := policy.ParseChain(line, cmdExe)
-		if chain == nil {
+		switch {
+		case chain != nil:
+			verdict = policy.ClassifyChain(chain, o)
+		case !sandboxed:
 			return Fail(chainRefusal)
+		default:
+			// The policy cannot read $?, variables or here-documents, but the
+			// sandbox still bounds what the line can touch, so the user decides
+			// once instead of the model rewriting the line.
+			verdict = policy.Result{Decision: policy.Ask, Risky: true, Reason: opaqueReason}
 		}
-		verdict, shell = policy.ClassifyChain(chain, o), true
+		shell = true
 	} else {
 		verdict = policy.Classify(r.Cmd, r.Args, o)
 		verdict.Prefix = policy.Prefix(r.Cmd, r.Args)
@@ -127,8 +138,12 @@ func (c *Commands) Run(ctx context.Context, r RunCommandRequest) Result {
 		if verdict.Risky {
 			title = "Run risky command?"
 		}
+		scopes := allScopes
+		if verdict.Reason == opaqueReason {
+			scopes = []policy.Scope{policy.Once}
+		}
 		a := c.ask(ctx, ApprovalRequest{Title: title, Detail: line + "\n\n" + verdict.Reason, ApproveLabel: "Run", DenyLabel: "Deny",
-			Prefix: prefix, Risky: verdict.Risky, Scopes: allScopes})
+			Prefix: prefix, Risky: verdict.Risky, Scopes: scopes})
 		if !a.Approved {
 			return Fail("Command denied by user.")
 		}

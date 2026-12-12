@@ -295,6 +295,34 @@ func TestChainsRunThroughTheShellAndOpaqueLinesAreRefused(t *testing.T) {
 	}
 }
 
+func TestTheSandboxTurnsAnOpaqueLineIntoAOneTimeQuestion(t *testing.T) {
+	var asked []ApprovalRequest
+	c, _ := commands(t, func(ctx context.Context, r ApprovalRequest) Approval {
+		asked = append(asked, r)
+		return Approval{}
+	})
+	c.Sandbox = sandbox.Config{Mode: sandbox.Bwrap}
+	r := c.Run(context.Background(), RunCommandRequest{Cmd: "make; echo rc=$?"})
+	if r.Content != "Command denied by user." || len(asked) != 1 || !asked[0].Risky || !reflect.DeepEqual(asked[0].Scopes, []policy.Scope{policy.Once}) {
+		t.Errorf("%v %+v", r, asked)
+	}
+}
+
+func TestAQuotedCommandLineRunsAsItReads(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell")
+	}
+	c, root := commands(t, func(context.Context, ApprovalRequest) Approval { return Approval{Approved: true} })
+	os.WriteFile(filepath.Join(root, "a.txt"), []byte("x\nsubroutine pop_char\n"), 0o644)
+	req, err := DecodeRunCommand(map[string]any{"cmd": `grep -n "subroutine pop_char" a.txt`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := c.Run(context.Background(), req); !r.OK || !strings.HasSuffix(r.Content, "2:subroutine pop_char") {
+		t.Error(r.Content)
+	}
+}
+
 func TestTimeoutKillsTheCommandTree(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell")
