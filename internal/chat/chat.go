@@ -103,8 +103,9 @@ type Backend interface {
 }
 
 // DefaultMaxOutputTokens bounds every answer, so a loop ends instead of
-// filling the context.
-const DefaultMaxOutputTokens = 16384
+// filling the context. Thinking counts toward it, and pi and OpenCode allow
+// the same.
+const DefaultMaxOutputTokens = 32768
 
 // Config selects a server and model.
 type Config struct {
