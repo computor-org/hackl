@@ -239,8 +239,8 @@ npm run package:vsix   # one VSIX per platform, with its binary, in release/
 
 ## Managed local engine
 
-`hackl` can set up and run llama.cpp, or oMLX on Apple Silicon, sized to your
-machine, all on localhost:
+`hackl` can set up and run llama.cpp, or Splash or oMLX on Apple Silicon,
+sized to your machine, all on localhost:
 
 ```sh
   hackl serve [model]          # foreground engine + both browser UIs
@@ -268,7 +268,8 @@ autocomplete and chat about code without agent work (`--workflow completion` or
 | --- | --- | --- |
 | 16 GB | Qwen3.5 9B | Qwen2.5 Coder 7B |
 | 24 GB | Qwen4 35B-A3B, IQ4_XS | Qwen2.5 Coder 7B |
-| 32 GB or more | Qwen4 35B-A3B, Q4_K_XL | Qwen3 Coder 30B-A3B |
+| 32 GB | Qwen4 35B-A3B, IQ4_XS | Qwen3 Coder 30B-A3B |
+| 36 GB or more | Qwen4 35B-A3B, Q4_K_XL | Qwen3 Coder 30B-A3B |
 
 In a single-line FIM test on HumanEval (1033 gaps, llama.cpp, Q4), Qwen3 Coder
 30B-A3B filled 92.2 % of the gaps correctly, Qwen2.5 Coder 7B 91.0 % and Qwen3.5
@@ -281,6 +282,18 @@ Qwen4 35B-A3B is a mixture-of-experts model with 3B active parameters. Its
 n-gram table (11.5 GB) stays on the SSD and is read row by row per token, so
 20.5 GB (IQ4_XS) or 24.7 GB (Q4_K_XL) stay resident. Knobs (context, KV quant,
 mmproj, threads, ...) default from the probe and are overridable per model.
+
+Unsloth measured IQ4_XS at 95.2 % and Q4_K_XL at 95.0 % accuracy against
+95.3 % for BF16, so the 4 GB less memory cost nothing measurable.
+
+On a Mac with Apple Silicon and macOS 26.4 or later, Hackl runs Qwen4, Qwen3.8
+27B and Qwen3.6 35B-A3B in [Splash](https://github.com/incoai/splash), which
+decodes the same GGUF 2.5 to 5 times as fast as llama.cpp with DFlash2
+speculative decoding. Hackl downloads the pinned, sha256-verified release
+itself: upstream Splash on an M3 or newer, the community port
+[paperniuk/splash](https://github.com/paperniuk/splash) on an M1 or M2. The
+first start also fetches the model's draft (0.8 GB). Other models run in
+llama.cpp, and `--runtime llama.cpp` opts out of Splash.
 
 On Apple Silicon, `--runtime omlx` (or `"runtime": "omlx"` in the `engine` block
 of `~/.config/hackl/config.json`) runs the MLX build of the model in

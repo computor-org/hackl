@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -207,7 +208,8 @@ func TestRecommendation(t *testing.T) {
 		{Probe{Accelerator: "cpu", TotalRAMGB: 6}, "", "qwen2.5-coder-1.5b-q4"},
 		{Probe{Accelerator: "metal", TotalRAMGB: 128}, "", "qwen4-35b-a3b-q4"},
 		{Probe{Accelerator: "metal", TotalRAMGB: 24}, "", "qwen4-35b-a3b-iq4"},
-		{Probe{Accelerator: "metal", TotalRAMGB: 32}, "", "qwen4-35b-a3b-q4"},
+		{Probe{Accelerator: "metal", TotalRAMGB: 32}, "", "qwen4-35b-a3b-iq4"},
+		{Probe{Accelerator: "metal", TotalRAMGB: 36}, "", "qwen4-35b-a3b-q4"},
 		{Probe{Accelerator: "metal", TotalRAMGB: 32}, "completion", "qwen3-coder-30b-a3b-q4"},
 	}
 	for _, c := range cases {
@@ -390,5 +392,66 @@ func TestContextTokensSendsKey(t *testing.T) {
 	defer srv.Close()
 	if n := ContextTokens(context.Background(), srv.URL+"/v1", "qwen", "secret"); n != 262144 {
 		t.Fatalf("ContextTokens = %d, want 262144", n)
+	}
+}
+
+func TestSplashRunsOnRecentAppleSiliconWithTheRightBuild(t *testing.T) {
+	for _, c := range []struct {
+		p    Probe
+		want bool
+	}{
+		{Probe{OS: "darwin", Arch: "arm64", OSVersion: "26.4"}, true},
+		{Probe{OS: "darwin", Arch: "arm64", OSVersion: "27.2.1"}, true},
+		{Probe{OS: "darwin", Arch: "arm64", OSVersion: "26.3.1"}, false},
+		{Probe{OS: "darwin", Arch: "x64", OSVersion: "26.6"}, false},
+		{Probe{OS: "linux", Arch: "arm64", OSVersion: "26.6"}, false},
+	} {
+		if got := SplashSupported(c.p); got != c.want {
+			t.Errorf("%+v: %v", c.p, got)
+		}
+	}
+	if f := SplashFlavor(Probe{GPUName: "Apple M1 Pro"}); f != "m1" {
+		t.Error(f)
+	}
+	if f := SplashFlavor(Probe{GPUName: "Apple M2 Max"}); f != "m1" {
+		t.Error(f)
+	}
+	if f := SplashFlavor(Probe{GPUName: "Apple M3 Ultra"}); f != "upstream" {
+		t.Error(f)
+	}
+	q4, _ := FindModel("qwen4-35b-a3b-iq4")
+	argv := strings.Join(SplashArgs("/s", "/m/a-00001-of-00002.gguf", "/d", "", q4, Knobs{Host: "127.0.0.1", Port: 8080}), " ")
+	for _, want := range []string{"/s/install/launcher.py serve", "--model hackl/qwen4-35b-a3b-iq4", "--served-model-name qwen4-35b-a3b-iq4", "--draft-model /d", "--model-dir /m/a-00001-of-00002.gguf", "--port 8080", "--idle-release off", "--language-only"} {
+		if !strings.Contains(argv, want) {
+			t.Errorf("missing %q in %s", want, argv)
+		}
+	}
+	coder, _ := FindModel("qwen3-coder-30b-a3b-q4")
+	if q4.SplashDraft == "" || coder.SplashDraft != "" {
+		t.Error("Splash serves Qwen4 but not Qwen3-Coder")
+	}
+}
+
+func TestStartupOutputReachesTheLog(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "engine.log")
+	os.WriteFile(file, []byte("old line\n"), 0o600)
+	done := make(chan struct{})
+	var got []string
+	var mu sync.Mutex
+	finished := make(chan struct{})
+	go func() {
+		follow(file, 9, func(s string) { mu.Lock(); got = append(got, s); mu.Unlock() }, done)
+		close(finished)
+	}()
+	f, _ := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0o600)
+	f.WriteString("Downloading draft: 10%\rDownloading draft: 100%\nWarming up · 1 of 16 steps\n")
+	f.Close()
+	time.Sleep(400 * time.Millisecond)
+	close(done)
+	<-finished
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(got, "|") != "Downloading draft: 100%|Warming up · 1 of 16 steps" {
+		t.Errorf("%q", got)
 	}
 }

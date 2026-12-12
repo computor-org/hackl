@@ -89,6 +89,12 @@ func ProbeSystem() Probe {
 	}
 	if p.OS == "darwin" && runtime.GOARCH == "arm64" {
 		p.Accelerator, p.VRAMGB, p.GPUName = "metal", p.TotalRAMGB, "Apple Silicon (unified memory)"
+		if chip, ok := output("sysctl", "-n", "machdep.cpu.brand_string"); ok && strings.TrimSpace(chip) != "" {
+			p.GPUName = strings.TrimSpace(chip)
+		}
+		if v, ok := output("sw_vers", "-productVersion"); ok {
+			p.OSVersion = strings.TrimSpace(v)
+		}
 		return p
 	}
 	if CommandExists("rocm-smi") {

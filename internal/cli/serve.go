@@ -54,7 +54,11 @@ func Serve(a Args) (int, error) {
 			host = &engine.Host{Mode: "foreground", AllowRemote: a.AllowRemote}
 			ok, err := host.Listen(ctx, a.EngineArg, log)
 			if err != nil {
-				return 1, fmt.Errorf("%s\n%s", err, noEngineHint)
+				// The hint answers a missing download, not a server that failed.
+				if strings.Contains(err.Error(), "not downloaded") || strings.Contains(err.Error(), "not installed") || strings.Contains(err.Error(), "already owns") {
+					return 1, fmt.Errorf("%s\n%s", err, noEngineHint)
+				}
+				return 1, err
 			}
 			if !ok {
 				host = nil

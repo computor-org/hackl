@@ -226,6 +226,9 @@ func fetchAndUnpack(ctx context.Context, a Asset, dir string, log func(string), 
 		log("sha256 verified: " + a.Name)
 	}
 	out := filepath.Join(dir, "unpacked")
+	if log != nil {
+		log("unpacking " + a.Name)
+	}
 	if err := Unpack(pkg, out); err != nil {
 		return "", err
 	}

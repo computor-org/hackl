@@ -1,13 +1,16 @@
 package engine
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/computor-org/hackl/internal/config"
@@ -84,6 +87,9 @@ type StartOptions struct {
 	Port               int
 	Env                []string
 	ReadyTimeout       time.Duration
+	// Log sees every line the server writes until it is ready: loading,
+	// downloads it does itself (Splash's draft), calibration and errors.
+	Log func(string)
 }
 
 // Start launches the server, records its state and waits until it answers.
@@ -94,6 +100,14 @@ func Start(ctx context.Context, o StartOptions) (State, error) {
 	logf, err := os.OpenFile(config.StateFile(config.EngineLog), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return State{}, err
+	}
+	if o.Log != nil {
+		o.Log(fmt.Sprintf("starting %s on %s:%d (server output follows, also in %s)", o.Alias, o.Host, o.Port, config.StateFile(config.EngineLog)))
+		if info, err := logf.Stat(); err == nil {
+			done := make(chan struct{})
+			defer close(done)
+			go follow(config.StateFile(config.EngineLog), info.Size(), o.Log, done)
+		}
 	}
 	cmd := exec.Command(o.Bin, o.Argv...)
 	cmd.Stdout, cmd.Stderr = logf, logf
@@ -190,4 +204,42 @@ func waitReady(ctx context.Context, host string, port int, timeout time.Duration
 		}
 	}
 	return errors.New("timed out waiting for the inference server to become ready")
+}
+
+// follow passes the lines appended to file after offset to log until done,
+// then the lines written before done.
+func follow(file string, offset int64, log func(string), done <-chan struct{}) {
+	f, err := os.Open(file)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	f.Seek(offset, io.SeekStart)
+	r := bufio.NewReader(f)
+	var partial string
+	finished := false
+	for {
+		line, err := r.ReadString('\n')
+		partial += line
+		if err == nil {
+			// Progress bars redraw with carriage returns; the last state counts.
+			text := strings.TrimRight(partial, "\r\n")
+			if i := strings.LastIndex(text, "\r"); i >= 0 {
+				text = text[i+1:]
+			}
+			if strings.TrimSpace(text) != "" {
+				log(text)
+			}
+			partial = ""
+			continue
+		}
+		if finished {
+			return
+		}
+		select {
+		case <-done:
+			finished = true
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
 }

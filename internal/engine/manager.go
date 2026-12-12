@@ -81,9 +81,13 @@ func (m *Manager) Recommend() Recommendation {
 	return Recommend(m.Probe(), m.omlx(), m.Config().Workflow)
 }
 
+// installed means ready to start: the files, and Splash when it runs the model.
 func (m *Manager) installed(model Model) bool {
 	if m.omlx() {
 		return MLXPresent(model)
+	}
+	if m.useSplash(model) && (!SplashInstalled(SplashFlavor(m.Probe())) || !SplashDraftPresent(model)) {
+		return false
 	}
 	return ModelPath(model) != ""
 }
@@ -166,6 +170,16 @@ func (m *Manager) Pull(ctx context.Context, alias string, log func(string)) (str
 	if c.Runtime == "omlx" {
 		return PullMLX(ctx, model, log)
 	}
+	// The model will run in Splash, so installing it installs Splash too and
+	// the next start needs no download.
+	if m.useSplash(model) {
+		if _, err := InstallSplash(ctx, SplashFlavor(m.Probe()), log); err != nil {
+			return "", err
+		}
+		if err := PullSplashDraft(ctx, model, log); err != nil {
+			return "", err
+		}
+	}
 	return PullModel(ctx, model, c.MMProj != "off" && model.MMProj != "", log)
 }
 
@@ -224,19 +238,16 @@ func (m *Manager) Start(ctx context.Context, a StartArgs) (State, error) {
 	if c.Runtime == "omlx" {
 		return m.startOMLX(ctx, model, k, a, log)
 	}
+	if m.useSplash(model) {
+		return m.startSplash(ctx, model, k, a, log)
+	}
 	server, err := m.EnsureServer(ctx, log, a.AllowDownload)
 	if err != nil {
 		return State{}, err
 	}
-	path := ModelPath(model)
-	wantsProjector := c.MMProj != "off" && model.MMProj != ""
-	if path == "" || (wantsProjector && MMProjPath(model) == "") {
-		if !a.AllowDownload {
-			return State{}, fmt.Errorf("model %s is not downloaded. Run: hackl models install %s", model.Alias, model.Alias)
-		}
-		if path, err = PullModel(ctx, model, wantsProjector, log); err != nil {
-			return State{}, err
-		}
+	path, err := m.ensureGGUF(ctx, model, a, log)
+	if err != nil {
+		return State{}, err
 	}
 	projector := ""
 	if k.MMProj {
@@ -244,7 +255,21 @@ func (m *Manager) Start(ctx context.Context, a StartArgs) (State, error) {
 	}
 	argv := append(append([]string(nil), m.ServerArgs...), ServerArgs(path, projector, &model, k)...)
 	return Start(ctx, StartOptions{Bin: server.Bin, Argv: argv, Alias: model.Alias, ServedModel: k.ServedAlias,
-		Host: k.Host, Port: k.Port, Env: withLib(server.LibDir)})
+		Host: k.Host, Port: k.Port, Env: withLib(server.LibDir), Log: log})
+}
+
+// ensureGGUF returns the model file, downloading it and its vision projector
+// when allowed.
+func (m *Manager) ensureGGUF(ctx context.Context, model Model, a StartArgs, log func(string)) (string, error) {
+	path := ModelPath(model)
+	wantsProjector := m.Config().MMProj != "off" && model.MMProj != ""
+	if path != "" && (!wantsProjector || MMProjPath(model) != "") {
+		return path, nil
+	}
+	if !a.AllowDownload {
+		return "", fmt.Errorf("model %s is not downloaded. Run: hackl models install %s", model.Alias, model.Alias)
+	}
+	return PullModel(ctx, model, wantsProjector, log)
 }
 
 func (m *Manager) startOMLX(ctx context.Context, model Model, k Knobs, a StartArgs, log func(string)) (State, error) {
@@ -268,7 +293,7 @@ func (m *Manager) startOMLX(ctx context.Context, model Model, k Knobs, a StartAr
 	}
 	// oMLX names the served model after its folder, which is the alias.
 	k.ServedAlias = model.Alias
-	return Start(ctx, StartOptions{Bin: bin, Argv: OMLXArgs(model, k), Alias: model.Alias, ServedModel: model.Alias, Host: k.Host, Port: k.Port, Env: os.Environ()})
+	return Start(ctx, StartOptions{Bin: bin, Argv: OMLXArgs(model, k), Alias: model.Alias, ServedModel: model.Alias, Host: k.Host, Port: k.Port, Env: os.Environ(), Log: log})
 }
 
 func withLib(libDir string) []string {
@@ -295,11 +320,18 @@ func (m *Manager) Doctor(ctx context.Context) Doctor {
 	server := ResolveServer(ReleaseFlavor(p, runtime.GOOS, runtime.GOARCH))
 	d := Doctor{Probe: p, Recommendation: m.Recommend(), ServerFound: server != nil, Status: m.Status(ctx), Models: m.Models(),
 		Notes: []string{
-			"Qwen4 35B-A3B keeps its n-gram table on SSD: IQ4_XS fits a 24 GB Mac, Q4_K_XL a 32 GB Mac.",
+			"Qwen4 35B-A3B keeps its n-gram table on SSD: IQ4_XS fits Macs with 24 or 32 GB, Q4_K_XL those with 36 GB or more.",
 			"The recommended model always ships FIM tokens, because autocomplete reuses the chat model.",
 		}}
 	if server != nil {
 		d.ServerSource = server.Source
+	}
+	if SplashSupported(p) && m.Config().Runtime == "" {
+		state := "downloaded on the first start"
+		if SplashInstalled(SplashFlavor(p)) {
+			state = "installed"
+		}
+		d.Notes = append(d.Notes, fmt.Sprintf("Runtime: Splash %s (%s build, %s) for Qwen4, Qwen3.8-27B and Qwen3.6-35B-A3B, llama.cpp for other models. Set runtime llama.cpp to opt out.", SplashVersion, SplashFlavor(p), state))
 	}
 	if OMLXSupported() {
 		installed := OMLXBin() != ""

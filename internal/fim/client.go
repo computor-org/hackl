@@ -41,7 +41,7 @@ func (s Support) template(prefix, suffix string) string {
 
 var (
 	qwen      = Support{Dialect: Qwen, Stop: []string{"<|fim_pad|>", "<|endoftext|>", "<|im_end|>", "<|file_sep|>", "<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>"}}
-	codegemma = Support{Dialect: CodeGemma, Stop: []string{"<|file_separator|>", "<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>", "<eos>", "<end_of_turn>"}}
+	codegemma = Support{Dialect: CodeGemma, Stop: []string{"<|file_separator|>", "<eos>", "<end_of_turn>", "<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>"}}
 	codellama = Support{Dialect: CodeLlama, Stop: []string{"<EOT>", "<PRE>", "<SUF>", "<MID>"}}
 	openai    = Support{Dialect: OpenAI}
 )
@@ -180,7 +180,9 @@ func (c *Client) Complete(ctx context.Context, r Request) (Answer, bool) {
 		return out
 	}
 	openaiBody := func(prompt string, s []string) map[string]any {
-		b := map[string]any{"prompt": prompt, "max_tokens": r.MaxTokens, "temperature": 0.15, "stop": s}
+		// The OpenAI API takes at most four stop strings, and servers that
+		// follow it (Splash) refuse more. The end tokens come first.
+		b := map[string]any{"prompt": prompt, "max_tokens": r.MaxTokens, "temperature": 0.15, "stop": s[:min(len(s), 4)]}
 		if c.Model != "" {
 			b["model"] = c.Model
 		}

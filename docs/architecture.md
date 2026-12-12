@@ -80,7 +80,9 @@ FIM tokens that fits), resolves or downloads a pinned, sha256-verified llama.cpp
 build, downloads a GGUF from Hugging Face into the shared cache, and supervises
 the process. An older managed build is
 replaced by the pinned one on the next start that may download. On Apple
-Silicon the `omlx` runtime starts oMLX with the MLX build of the model instead.
+Silicon with macOS 26.4 or later, the models Splash serves run in a pinned,
+sha256-verified Splash release on the same GGUF, and the `omlx` runtime starts
+oMLX with the MLX build of the model instead.
 
 It binds `127.0.0.1` by default and composes the launch flags (context,
 n-cpu-moe, KV quant, flash-attn, sampler preset, MTP and mmproj) from the probe.

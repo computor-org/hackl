@@ -29,11 +29,14 @@ type Model struct {
 	MMProj           string  `json:"mmproj,omitempty"`
 	MTP              bool    `json:"mtp,omitempty"`
 	// Engram models read an n-gram table from SSD on demand.
-	Engram     bool    `json:"engram,omitempty"`
-	DownloadGB float64 `json:"downloadGB,omitempty"`
-	MLX        string  `json:"mlx,omitempty"`
-	License    string  `json:"license"`
-	Note       string  `json:"note,omitempty"`
+	Engram bool `json:"engram,omitempty"`
+	// SplashDraft is the DFlash2 draft repository with which Splash serves
+	// the model's family on Apple Silicon; empty when Splash does not.
+	SplashDraft string  `json:"splashDraft,omitempty"`
+	DownloadGB  float64 `json:"downloadGB,omitempty"`
+	MLX         string  `json:"mlx,omitempty"`
+	License     string  `json:"license"`
+	Note        string  `json:"note,omitempty"`
 }
 
 // Catalog is ordered small to large; Recommend picks the largest that fits.
@@ -45,11 +48,11 @@ var Catalog = []Model{
 	{Alias: "qwen3.5-9b-q4", Repo: "bartowski/Qwen_Qwen3.5-9B-GGUF", MLX: "mlx-community/Qwen3.5-9B-4bit", Include: "*Q4_K_M*.gguf", Quant: "Q4_K_M", ApproxSizeGB: 6, MinRAMGB: 8, RecommendedRAMGB: 10, Family: "qwen", Kind: "chat", FIM: true, License: "Apache-2.0", Note: "Preferred over Gemma 12B at ~16 GB: fits better, ships FIM tokens, stronger at code."},
 	{Alias: "gemma-12b-q4", Repo: "unsloth/gemma-4-12B-it-GGUF", Include: "*Q4_K_M*.gguf", Quant: "Q4_K_M", ApproxSizeGB: 7.3, MinRAMGB: 10, RecommendedRAMGB: 12, Family: "gemma", Kind: "chat", License: "Gemma", Note: "Chat-only (no FIM). Repo verified at install time."},
 	{Alias: "gpt-oss-20b", Repo: "ggml-org/gpt-oss-20b-GGUF", Include: "*mxfp4*.gguf", Quant: "MXFP4", ApproxSizeGB: 11.3, MinRAMGB: 13, RecommendedRAMGB: 16, Family: "gpt-oss", Kind: "moe", License: "Apache-2.0", Note: "MoE ~3.6B active, GPU-friendly. No FIM, no MTP."},
-	{Alias: "qwen4-35b-a3b-iq4", Repo: "unsloth/Qwen4-35B-A3B-GGUF", Include: "*UD-IQ4_XS*.gguf", Quant: "UD-IQ4_XS", ApproxSizeGB: 20.5, DownloadGB: 32, MinRAMGB: 18, RecommendedRAMGB: 21, Family: "qwen", Kind: "moe", FIM: true, MMProj: "mmproj-F16.gguf", MTP: true, Engram: true, License: "Apache-2.0", Note: "MoE, 3B active. The 11.5 GB n-gram table stays on SSD, so 20.5 GB are resident. Fits a 24 GB Mac."},
+	{Alias: "qwen4-35b-a3b-iq4", Repo: "unsloth/Qwen4-35B-A3B-GGUF", Include: "*UD-IQ4_XS*.gguf", Quant: "UD-IQ4_XS", ApproxSizeGB: 20.5, DownloadGB: 32, MinRAMGB: 18, RecommendedRAMGB: 21, Family: "qwen", Kind: "moe", FIM: true, MMProj: "mmproj-F16.gguf", MTP: true, Engram: true, SplashDraft: "incoai/Qwen4-35B-A3B-DFlash2", License: "Apache-2.0", Note: "MoE, 3B active. The 11.5 GB n-gram table stays on SSD, so 20.5 GB are resident. Fits a 24 GB Mac."},
 	{Alias: "qwen3-coder-30b-a3b-q4", Repo: "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF", MLX: "mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit", Include: "*UD-Q4_K_XL*.gguf", Quant: "UD-Q4_K_XL", ApproxSizeGB: 17.7, MinRAMGB: 20, RecommendedRAMGB: 22, Family: "qwen-coder", Kind: "moe", FIM: true, License: "Apache-2.0", Note: "MoE, 3.3B active, no reasoning phase. Best FIM pass rate in Hackl's HumanEval single-line test (92.2 %)."},
-	{Alias: "qwen3.8-27b-q4", Repo: "bartowski/Qwen3.8-27B-GGUF", MLX: "mlx-community/Qwen3.8-27B-4bit", Include: "*Q4_K_M*.gguf", Quant: "Q4_K_M", ApproxSizeGB: 17.1, MinRAMGB: 20, RecommendedRAMGB: 22, Family: "qwen", Kind: "chat", FIM: true, MMProj: "mmproj-*f16.gguf", License: "Apache-2.0", Note: "Dense 27B Q4: the largest catalog model for a 32 GB Mac, with chat, vision and FIM support."},
-	{Alias: "qwen3.6-35b-a3b-q4", Repo: "unsloth/Qwen3.6-35B-A3B-GGUF", MLX: "mlx-community/Qwen3.6-35B-A3B-4bit", Include: "*UD-Q4_K_XL*.gguf", Quant: "UD-Q4_K_XL", ApproxSizeGB: 23, MinRAMGB: 22, RecommendedRAMGB: 26, Family: "qwen", Kind: "moe", FIM: true, MMProj: "mmproj-BF16.gguf", License: "Apache-2.0", Note: "MoE, 3B active, without an n-gram table. For llama.cpp builds that predate Qwen4."},
-	{Alias: "qwen4-35b-a3b-q4", Repo: "unsloth/Qwen4-35B-A3B-GGUF", MLX: "mlx-community/Qwen4-35B-A3B-oQ4e-mtp", Include: "*UD-Q4_K_XL*.gguf", Quant: "UD-Q4_K_XL", ApproxSizeGB: 24.7, DownloadGB: 36.2, MinRAMGB: 24, RecommendedRAMGB: 28, Family: "qwen", Kind: "moe", FIM: true, MMProj: "mmproj-F16.gguf", MTP: true, Engram: true, License: "Apache-2.0", Note: "MoE, 3B active, n-gram table on SSD. Beats Qwen3.8 27B on Qwen's agentic benchmarks and decodes about 3x faster."},
+	{Alias: "qwen3.8-27b-q4", Repo: "bartowski/Qwen3.8-27B-GGUF", MLX: "mlx-community/Qwen3.8-27B-4bit", Include: "*Q4_K_M*.gguf", Quant: "Q4_K_M", ApproxSizeGB: 17.1, MinRAMGB: 20, RecommendedRAMGB: 22, Family: "qwen", Kind: "chat", FIM: true, MMProj: "mmproj-*f16.gguf", SplashDraft: "incoai/Qwen3.8-27B-DFlash2", License: "Apache-2.0", Note: "Dense 27B Q4: the largest catalog model for a 32 GB Mac, with chat, vision and FIM support."},
+	{Alias: "qwen3.6-35b-a3b-q4", Repo: "unsloth/Qwen3.6-35B-A3B-GGUF", MLX: "mlx-community/Qwen3.6-35B-A3B-4bit", Include: "*UD-Q4_K_XL*.gguf", Quant: "UD-Q4_K_XL", ApproxSizeGB: 23, MinRAMGB: 22, RecommendedRAMGB: 26, Family: "qwen", Kind: "moe", FIM: true, MMProj: "mmproj-BF16.gguf", SplashDraft: "incoai/Qwen3.6-35B-A3B-DFlash2", License: "Apache-2.0", Note: "MoE, 3B active, without an n-gram table. For llama.cpp builds that predate Qwen4."},
+	{Alias: "qwen4-35b-a3b-q4", Repo: "unsloth/Qwen4-35B-A3B-GGUF", MLX: "mlx-community/Qwen4-35B-A3B-oQ4e-mtp", Include: "*UD-Q4_K_XL*.gguf", Quant: "UD-Q4_K_XL", ApproxSizeGB: 24.7, DownloadGB: 36.2, MinRAMGB: 24, RecommendedRAMGB: 30, Family: "qwen", Kind: "moe", FIM: true, MMProj: "mmproj-F16.gguf", MTP: true, Engram: true, SplashDraft: "incoai/Qwen4-35B-A3B-DFlash2", License: "Apache-2.0", Note: "MoE, 3B active, n-gram table on SSD. Beats Qwen3.8 27B on Qwen's agentic benchmarks and decodes about 3x faster."},
 }
 
 // FindModel looks an alias up.
@@ -72,6 +75,8 @@ type Probe struct {
 	Accelerator string  `json:"accelerator"`
 	VRAMGB      float64 `json:"vramGB,omitempty"`
 	GPUName     string  `json:"gpuName,omitempty"`
+	// OSVersion is the macOS release, which decides whether Splash runs.
+	OSVersion string `json:"osVersion,omitempty"`
 	// CUDADriver is the highest CUDA version the driver supports, as
 	// major + minor/100 (12.8 is 12.08), so 12.10 sorts above 12.9.
 	CUDADriver float64 `json:"cudaDriverVersion,omitempty"`
@@ -127,6 +132,16 @@ func Recommend(p Probe, requireMLX bool, workflow string) Recommendation {
 	for _, list := range [][]Model{fits, fim, coder} {
 		if len(list) > 0 {
 			primary = list[len(list)-1]
+		}
+	}
+	// Qwen4 beats the larger Qwen3.8-27B and Qwen3.6-35B-A3B on Qwen's agentic
+	// benchmarks, so the largest Qwen4 build that fits wins agent work.
+	if len(coder) == 0 {
+		for i := len(fim) - 1; i >= 0; i-- {
+			if fim[i].Engram {
+				primary = fim[i]
+				break
+			}
 		}
 	}
 	accel := p.Accelerator
@@ -339,8 +354,8 @@ func (c *Config) Set(key, value string) (string, error) {
 		c.Workflow = value
 		return "workflow = " + value, nil
 	case "runtime":
-		if value != "llama.cpp" && value != "omlx" {
-			return "", fmt.Errorf("runtime must be llama.cpp or omlx, not %s", value)
+		if value != "llama.cpp" && value != "omlx" && value != "splash" {
+			return "", fmt.Errorf("runtime must be llama.cpp, omlx or splash, not %s", value)
 		}
 		c.Runtime = value
 		return "runtime = " + value, nil
@@ -393,9 +408,9 @@ func LoadConfig() Config {
 	if c.PerModel == nil {
 		c.PerModel = map[string]Overrides{}
 	}
-	if r := strings.TrimSpace(os.Getenv("HACKL_RUNTIME")); r == "llama.cpp" || r == "omlx" {
+	if r := strings.TrimSpace(os.Getenv("HACKL_RUNTIME")); r == "llama.cpp" || r == "omlx" || r == "splash" {
 		c.Runtime = r
-	} else if c.Runtime != "" && c.Runtime != "llama.cpp" && c.Runtime != "omlx" {
+	} else if c.Runtime != "" && c.Runtime != "llama.cpp" && c.Runtime != "omlx" && c.Runtime != "splash" {
 		c.Runtime = ""
 	}
 	if w := strings.TrimSpace(os.Getenv("HACKL_WORKFLOW")); w == "agentic" || w == "completion" {

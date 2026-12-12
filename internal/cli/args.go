@@ -94,8 +94,8 @@ var (
 			return nil
 		},
 		"--runtime": func(a *Args, v string) error {
-			if v != "llama.cpp" && v != "omlx" {
-				return argErr("--runtime must be llama.cpp or omlx")
+			if v != "llama.cpp" && v != "omlx" && v != "splash" {
+				return argErr("--runtime must be llama.cpp, omlx or splash")
 			}
 			a.Runtime = v
 			return nil
@@ -222,7 +222,9 @@ Local engine (managed llama.cpp or oMLX, loopback-only):
   serve options: --open, --no-open, --host, --port, --token, --allow-yolo
                  --endpoint <url> serves the WebUI against that server and starts no engine
                  --allow-remote binds the engine to 0.0.0.0 (DANGER)
-  --runtime llama.cpp|omlx        engine for serve and models; omlx runs MLX models
+  --runtime llama.cpp|omlx|splash engine for serve and models (default: Splash on
+                                  Apple Silicon with macOS 26.4+ for Qwen4,
+                                  llama.cpp otherwise); omlx runs MLX models
                                   on Apple Silicon (brew install jundot/omlx/omlx)
   --workflow agentic|completion   model choice: agentic (default) or completion,
                                   a Coder model for autocomplete and code chat
