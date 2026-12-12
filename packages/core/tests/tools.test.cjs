@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { splitReasoning } = require("../dist/reasoning.js");
 const { estimateChatTokens, formatTokenBudget } = require("../dist/tokenBudget.js");
-const { completeWithTools } = require("../dist/toolLoop.js");
+const { completeWithTools, historyMessages } = require("../dist/toolLoop.js");
 const { buildToolResultMessage, isPossibleToolPrefix, parseToolRequest } = require("../dist/tools.js");
 
 test("parseToolRequest reads Qwen-friendly HACKL_TOOL JSON", () => {
@@ -124,6 +124,28 @@ test("completeWithTools runs read_file before final answer", async () => {
   assert.equal(calls.length, 2);
   assert.match(calls[1].at(-1), /HACKL_TOOL_RESULT read_file ok/);
   assert.deepEqual(progress.filter((event) => event.type === "delta").map((event) => event.text), ["final answer"]);
+});
+
+test("completeWithTools returns the turn's tool calls for the history", async () => {
+  let calls = 0;
+  const backend = {
+    async complete() {
+      calls += 1;
+      return { content: calls === 1 ? 'HACKL_TOOL {"name":"read_file","path":"src/a.ts"}' : "done" };
+    },
+  };
+  const answer = await completeWithTools({
+    backend,
+    messages: [{ role: "user", content: "question" }],
+    maxToolCalls: 2,
+    runTool: async () => ({ ok: true, content: "x".repeat(5000) }),
+  });
+  const added = historyMessages(answer);
+  assert.deepEqual(added.map((message) => message.role), ["assistant", "user", "assistant"]);
+  assert.match(added[0].content, /^HACKL_TOOL /);
+  assert.match(added[1].content, /^HACKL_TOOL_RESULT read_file ok/);
+  assert.ok(added[1].content.length < 2100);
+  assert.equal(added[2].content, "done");
 });
 
 test("completeWithTools reports token metrics after tool results", async () => {
@@ -400,4 +422,32 @@ test("the Node host writes all hunks or leaves the file untouched", async () => 
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("parseToolRequest reads tool calls written in other agents' markup", () => {
+  assert.deepEqual(
+    parseToolRequest('Running it.\n<tool_call>\n{"name": "run_command", "arguments": {"cmd": "ls", "args": ["-a"]}}\n</tool_call>'),
+    { name: "run_command", cmd: "ls", args: ["-a"], timeout_ms: undefined },
+  );
+  assert.deepEqual(
+    parseToolRequest('<tool_use_calls>\n<tool_use>\n<tool_name>run_command</tool_name>\n<args>{"cmd": "ls *.py | wc -l"}</args>\n</tool_use>\n</tool_use_calls>'),
+    { name: "run_command", cmd: "ls *.py | wc -l", args: undefined, timeout_ms: undefined },
+  );
+  assert.deepEqual(
+    parseToolRequest('<tool_call>\n<function=read_file>\n<parameter=path>\nsrc/a.ts\n</parameter>\n<parameter=start_line>\n3\n</parameter>\n</function>\n</tool_call>'),
+    { name: "read_file", path: "src/a.ts", start_line: 3, end_line: undefined },
+  );
+});
+
+test("completeWithTools asks again instead of answering with unreadable tool markup", async () => {
+  const replies = ['<tool_use><tool_name>run_command</tool_name><args>{"cmd": </args></tool_use>', "plain answer"];
+  const seen = [];
+  const answer = await completeWithTools({
+    backend: { async complete(messages) { seen.push(messages.at(-1).content); return { content: replies.shift() }; } },
+    messages: [{ role: "user", content: "question" }],
+    maxToolCalls: 2,
+    runTool: async () => ({ ok: true, content: "" }),
+  });
+  assert.equal(answer.content, "plain answer");
+  assert.match(seen[1], /HACKL_TOOL_RESULT invalid error/);
 });

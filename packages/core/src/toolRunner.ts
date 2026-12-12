@@ -116,7 +116,7 @@ async function runCommand(
     return { ok: false, content: "No workspace is open." };
   }
   if (options.yolo) {
-    const auditLine = `yolo run_command: ${commandLine(request)} (cwd: ${root})`;
+    const auditLine = `yolo run_command: ${commandLine(request, true)} (cwd: ${root})`;
     if (options.auditCommand) {
       options.auditCommand(auditLine);
     } else {

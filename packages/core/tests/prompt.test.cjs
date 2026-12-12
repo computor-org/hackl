@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { buildHacklMessages } = require("../dist/prompt.js");
+const { buildHacklMessages, displayHistory, isTurnStart } = require("../dist/prompt.js");
 
 test("buildHacklMessages includes system prompt, history, editor context, and request", () => {
   const messages = buildHacklMessages("explain this", "const value = 1;", [
@@ -152,4 +152,28 @@ test("buildHacklMessages formats commit target file URI limits", () => {
   assert.match(body, /fileUris=\[[\s\S]*, \.\.\.\]/);
   assert.match(body, /\.\.\.\(diff truncated\)/);
   assert.match(body, /commit abcdef123456 "empty" files=0 truncated=no workspace=\/repo\n```diff/);
+});
+
+function toolTurn(index) {
+  return [
+    { role: "user", content: `prompt ${index}` },
+    { role: "assistant", content: `HACKL_TOOL {"name":"read_file","path":"f${index}"}` },
+    { role: "user", content: `HACKL_TOOL_RESULT read_file ok\n\nresult ${index}` },
+    { role: "assistant", content: `answer ${index}` },
+  ];
+}
+
+test("buildHacklMessages keeps tool calls of the two latest turns of four", () => {
+  const history = [0, 1, 2, 3, 4].flatMap(toolTurn);
+  const sent = buildHacklMessages("current", "", history).slice(1, -1).map((message) => message.content);
+  assert.deepEqual(sent.filter((content) => !content.startsWith("HACKL_TOOL")), [
+    "prompt 1", "answer 1", "prompt 2", "answer 2", "prompt 3", "answer 3", "prompt 4", "answer 4",
+  ]);
+  assert.deepEqual(sent.filter((content) => content.startsWith("HACKL_TOOL_RESULT")).map((content) => content.split("\n").at(-1)), ["result 3", "result 4"]);
+});
+
+test("displayHistory hides tool calls and isTurnStart counts prompts", () => {
+  const history = [...toolTurn(0), ...toolTurn(1)];
+  assert.deepEqual(displayHistory(history).map((message) => message.content), ["prompt 0", "answer 0", "prompt 1", "answer 1"]);
+  assert.equal(history.filter(isTurnStart).length, 2);
 });

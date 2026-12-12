@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as readline from "node:readline";
 import type { ConversationMessage, PromptMode } from "@hackl/core";
-import { EngineSessionLease, runLeasedEngineHost } from "@hackl/core";
+import { EngineSessionLease, isTurnStart, runLeasedEngineHost } from "@hackl/core";
 import { parseArgs, ArgError, CliArgs } from "./argparse";
 import { loadCliConfig } from "./config";
 import { createApprover } from "./approval";
@@ -77,7 +77,7 @@ async function main(): Promise<void> {
 
   const approver = createApprover({
     autoApprove: args.yes,
-    ask: rl ? (question) => new Promise<string>((resolve) => rl.question(question, resolve)) : undefined,
+    ask: rl ? async (text) => (await question(rl, text)) ?? "" : undefined,
   });
 
   let ctx: AgentContext;
@@ -157,21 +157,23 @@ async function runOneShot(ctx: AgentContext, args: CliArgs, color: boolean, prom
     commit: args.commit,
     createAnnotations: review,
   });
-  session.history.push({ role: "user", content: prompt }, { role: "assistant", content: answer });
+  session.history.push({ role: "user", content: prompt }, ...answer);
   save();
 }
 
 async function runRepl(ctx: AgentContext, rl: readline.Interface, args: CliArgs, color: boolean, session: CliSession, save: () => void): Promise<void> {
   let mode: PromptMode = args.mode;
   const history: ConversationMessage[] = session.history;
-  if (history.length) process.stdout.write(`Resumed session ${session.id} with ${history.filter((m) => m.role === "user").length} earlier turns.\n`);
+  if (history.length) process.stdout.write(`Resumed session ${session.id} with ${history.filter(isTurnStart).length} earlier turns.\n`);
   process.stdout.write(`${statusLine(mode, ctx.model, color)}  endpoint ${ctx.endpoint}\n`);
   process.stdout.write("Type a prompt, or /help. Ctrl+D to exit.\n");
   if (mode === "yolo") process.stdout.write(yoloWarning());
 
-  const ask = (): Promise<string> => new Promise((resolve) => rl.question("> ", resolve));
+  const ask = (): Promise<string | undefined> => question(rl, "> ");
   for (;;) {
-    const line = (await ask()).trim();
+    const input = await ask();
+    if (input === undefined) break;
+    const line = input.trim();
     if (line === "") continue;
     if (line.startsWith("/")) {
       const done = handleSlash(line, ctx, color, { get: () => mode, set: (m) => { mode = m; }, history });
@@ -182,7 +184,7 @@ async function runRepl(ctx: AgentContext, rl: readline.Interface, args: CliArgs,
     history.push({ role: "user", content: line });
     try {
       const answer = await runTurn(ctx, { prompt: line, mode, history: history.slice(0, -1), renderer, staged: args.staged });
-      history.push({ role: "assistant", content: answer });
+      history.push(...answer);
       save();
     } catch (error) {
       if (!(error instanceof ReportedError)) {
@@ -274,3 +276,14 @@ main().catch((error) => {
   }
   process.exit(1);
 });
+
+// Ctrl+D closes readline without answering the pending question. Resolving it
+// with undefined lets the caller's cleanup (lease release, resume hint) run.
+function question(rl: readline.Interface, text: string): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    if ((rl as readline.Interface & { closed?: boolean }).closed) return resolve(undefined);
+    const onClose = (): void => resolve(undefined);
+    rl.once("close", onClose);
+    rl.question(text, (answer) => { rl.off("close", onClose); resolve(answer); });
+  });
+}

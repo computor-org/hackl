@@ -137,8 +137,17 @@ function isBuildOrTest(command: string, args: string[]): boolean {
   return false;
 }
 
-export function commandLine(request: RunCommandRequest): string {
-  return [request.cmd, ...(request.args ?? [])].join(" ");
+// The argv as a POSIX shell line, so what the user approves reads the same as
+// what runs: `python3 -c 'print(1 + 1)'`, not `python3 -c print(1 + 1)`.
+// In yolo mode a shell runs cmd and args joined as they are.
+export function commandLine(request: RunCommandRequest, shell = false): string {
+  const words = [request.cmd, ...(request.args ?? [])];
+  return (shell ? words : words.map(shellQuote)).join(" ");
+}
+
+function shellQuote(word: string): string {
+  if (/^[\w@%+=:,./-]+$/.test(word)) return word;
+  return `'${word.replace(/'/g, "'\\''")}'`;
 }
 
 function classifyGit(args: string[]): CommandPolicyResult {

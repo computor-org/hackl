@@ -60,7 +60,8 @@ export function sandboxCommand(
   if (mode === "off") {
     return { command, args, shell, label: "no sandbox" };
   }
-  const argv = shell ? posixShell(command) : [command, ...args];
+  // A shell gets command and args joined, as Node's spawn with shell: true does.
+  const argv = shell ? posixShell([command, ...args].join(" ")) : [command, ...args];
   if (mode === "wrapper") {
     const prefix = (config.wrapper ?? []).map((part) => part.split("{cwd}").join(cwd));
     if (!prefix.length) throw new Error("sandbox mode wrapper needs a wrapper command");

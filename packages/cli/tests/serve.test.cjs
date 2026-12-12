@@ -114,6 +114,17 @@ function sandboxEnv(extra = {}) {
   return { root, state, env };
 }
 
+async function runningLocalServer() {
+  const { LOCAL_SERVER_CANDIDATES } = require("../../core/dist/localServers.js");
+  for (const { endpoint } of LOCAL_SERVER_CANDIDATES) {
+    try {
+      await fetch(`${endpoint}/models`, { signal: AbortSignal.timeout(500) });
+      return endpoint;
+    } catch { /* nothing listens there */ }
+  }
+  return undefined;
+}
+
 function spawnServe(env, argv) {
   const child = spawn(process.execPath, [CLI, ...argv], { env, stdio: ["ignore", "pipe", "pipe"] });
   let stdout = "";
@@ -203,7 +214,11 @@ test("serve adopts a running engine session when no endpoint is configured", asy
   }
 });
 
-test("serve without any endpoint or engine exits with guidance and downloads nothing", async () => {
+test("serve without any endpoint or engine exits with guidance and downloads nothing", async (t) => {
+  // serve adopts a server it finds on a well-known local port, so a model
+  // server running on the test machine makes this case untestable there.
+  const running = await runningLocalServer();
+  if (running) return t.skip(`a server answers at ${running}`);
   const { root, env } = sandboxEnv({ http_proxy: DEAD_PROXY, https_proxy: DEAD_PROXY });
   const serve = spawnServe(env, ["serve", "--port", "0"]);
   const code = await Promise.race([
@@ -213,6 +228,7 @@ test("serve without any endpoint or engine exits with guidance and downloads not
       timer.unref();
     }),
   ]);
+  if (code === "timeout") serve.child.kill("SIGKILL");
   assert.notEqual(code, "timeout", "serve must not hang when there is nothing to serve");
   const output = serve.output();
   assert.notEqual(code, 0, "serve must fail when there is nothing to serve");

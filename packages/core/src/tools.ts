@@ -1,3 +1,5 @@
+import { foreignToolJson } from "./foreignToolCalls";
+
 export type ToolRequest =
   | ReadFileRequest
   | ReplaceTextRequest
@@ -150,7 +152,7 @@ export const TOOL_INSTRUCTIONS = ASK_TOOL_INSTRUCTIONS;
 const TOOL_PREFIX = "HACKL_TOOL";
 
 export function parseToolRequest(content: string): ToolRequest | undefined {
-  const jsonText = extractToolJson(content);
+  const jsonText = extractToolJson(content) ?? foreignToolJson(content);
   if (!jsonText) {
     return undefined;
   }
@@ -214,7 +216,7 @@ export function parseAnyToolRequest(content: string, extraNames?: ReadonlySet<st
   if (!extraNames || extraNames.size === 0) {
     return undefined;
   }
-  const jsonText = extractToolJson(content);
+  const jsonText = extractToolJson(content) ?? foreignToolJson(content);
   if (!jsonText) {
     return undefined;
   }

@@ -1,3 +1,4 @@
+import { displayHistory, historyMessages } from "@hackl/core";
 import type { ApprovalAnswer, ApprovalScope, ConversationMessage, PromptMode } from "@hackl/core";
 import type { BasketSnapshot, HacklTarget } from "./basket";
 import type { HacklAnnotation } from "./annotations";
@@ -92,6 +93,7 @@ export interface ApprovalRequest {
 export interface ChatAnswer {
   content: string;
   reasoning?: string;
+  transcript?: ConversationMessage[];
   annotations?: HacklAnnotation[];
 }
 
@@ -168,7 +170,7 @@ export class ChatSession {
 
   async handle(message: ChatIncomingMessage, post: ChatPost): Promise<void> {
     if (message.type === "ready") {
-      await post({ type: "history", entries: [...this.history] });
+      await post({ type: "history", entries: displayHistory(this.history) });
       if (this.basket) {
         if (!this.basketSubscription) {
           this.basketSubscription = this.basket.onDidChange((snap) => {
@@ -275,7 +277,7 @@ export class ChatSession {
         return;
       }
       const answer = normalizeAnswer(rawAnswer);
-      this.history.push({ role: "assistant", content: answer.content });
+      this.history.push(...historyMessages(answer));
       const out: ChatOutgoingMessage = { type: "answer", text: answer.content, reasoning: answer.reasoning };
       if (answer.annotations && answer.annotations.length > 0) {
         (out as { annotations?: HacklAnnotation[] }).annotations = answer.annotations;
