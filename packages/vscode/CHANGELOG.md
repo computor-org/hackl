@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.0
+
+- Autocomplete suggests a whole block after a block opener or on an empty line and one line elsewhere, stops as soon as the block ends, and keeps a shown suggestion while you type it out. Code from similar open files of the same language goes into the prompt. `hackl.autocomplete.multiLine` (`auto`, `always`, `off`), `contextFiles` and `disabledLanguages` are settings. The indentation on an empty line is no longer doubled.
+- The agent works faster and gives up less often: it may chain plain commands (`cd build && make -j4`, `grep -n x src/*.f90 | head`), each command checked on its own, a file read says how long the file is, a repeated call gets a hint instead of ending the turn, and the agent verifies every case the task names before it stops. On a FortBench Fortran task this halved the model requests.
+- A conversation keeps its server: Hackl sends a session id, so gateways such as Slopgate reuse the prompt cache instead of recomputing the prompt for every request.
+- `/undo` in the CLI, VS Code and the web UI puts back the files the last agent turn changed. Your own Git repository is not touched.
+- Edits that differ from the file only in indentation, trailing spaces, quote style or copied line numbers are applied, and a failed edit shows the closest lines. Small files can be rewritten whole.
+- In VS Code, errors the language server reports after an agent edit go back to the agent.
+- Images reach multimodal models: `@shot.png` in the CLI, paste or drop in VS Code, attach in the web UI, and image files the agent opens. PDFs are read as text when poppler is installed.
+- Hackl follows your own `AGENTS.md` (Hackl's, Codex's or Claude Code's), the project's from the repository root down, and loads skills from `SKILL.md` folders.
+- MCP servers in `~/.config/hackl/config.json` also serve the web UI and the desktop app. An MCP tool can be allowed for the session or always.
+- The sandbox keeps `.git/hooks`, `.git/config`, `.hackl` and `.vscode` read-only and hides credentials such as `~/.ssh`, also on macOS. A command the sandbox blocked can run once outside it after you agree.
+- Re-running the same test after each fix no longer ends the agent turn, and command output keeps its end, where test runners report failures.
+- With `--codex` the CLI no longer waits for a local server and exits after the answer; VS Code no longer leaves a Codex process behind per prompt.
+- Approvals always offer Deny and shrink to their outcome once answered. The web UI's engine panel can be closed again.
+
 ## 0.7.2 pre-release
 
 - Agent commands run in a sandbox by default: bubblewrap on Linux and WSL2, Seatbelt on macOS, or a wrapper such as WSL2 or an Incus container (`hackl.sandbox.*`). Writes stay in the workspace and temp folders, and the network can be switched off.
