@@ -742,8 +742,8 @@
         button.addEventListener("click", () => answerApproval(message.id, true, element, scope));
         actions.appendChild(button);
       }
-      actions.appendChild(deny);
     }
+    actions.appendChild(deny);
     if (message.risky) element.classList.add("risky");
     body.appendChild(title);
     body.appendChild(detail);
@@ -755,9 +755,16 @@
     scrollThreadToBottom();
   }
 
+  // An answered request shrinks to one line, so the answer that follows is
+  // not buried under spent buttons.
   function answerApproval(id, approved, element, scope) {
     vscode.postMessage({ type: "approvalResponse", approvalId: id, approved, scope });
-    element.querySelectorAll("button").forEach((button) => button.disabled = true);
+    const outcome = document.createElement("div");
+    outcome.className = "approval-outcome";
+    outcome.textContent = !approved ? "Denied" : scope === "session" ? "Allowed for this session" : scope === "always" ? "Always allowed" : "Allowed once";
+    element.querySelector(".approval-actions")?.replaceWith(outcome);
+    element.querySelector(".approval-detail")?.setAttribute("hidden", "");
+    element.classList.add("resolved");
   }
 
   function append(className, role, text, markdown) {

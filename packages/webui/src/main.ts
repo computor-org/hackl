@@ -243,9 +243,13 @@ function appendApproval(request: { id: string; title: string; detail: string; ap
   const deny = document.createElement("button");
   deny.textContent = denyLabel || "Deny";
   const buttons: HTMLButtonElement[] = [approve, deny];
+  // An answered request shrinks to one line, so the answer that follows is
+  // not buried under spent buttons.
   const resolve = (approved: boolean, scope?: "once" | "session" | "always"): void => {
     send({ type: "approvalResponse", approvalId: id, approved, scope });
-    for (const button of buttons) button.disabled = true;
+    const outcome = !approved ? "denied" : scope === "session" ? "allowed for this session" : scope === "always" ? "always allowed" : "allowed once";
+    actions.replaceWith(Object.assign(document.createElement("div"), { className: "outcome", textContent: outcome }));
+    detailEl.hidden = true;
     card.classList.add("resolved");
   };
   approve.addEventListener("click", () => resolve(true, "once"));
@@ -267,7 +271,10 @@ function appendApproval(request: { id: string; title: string; detail: string; ap
   if (request.risky) card.classList.add("risky");
   actions.append(deny);
   card.append(titleEl, detailEl, actions);
-  el.thread.appendChild(card);
+  // Before the answer the turn is still writing, in the order things happen.
+  const answer = assistantBody?.closest(".entry.assistant");
+  if (answer?.parentElement === el.thread && running) el.thread.insertBefore(card, answer);
+  else el.thread.appendChild(card);
   scrollToEnd();
 }
 

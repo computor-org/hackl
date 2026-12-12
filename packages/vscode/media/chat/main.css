@@ -991,3 +991,8 @@ button:disabled {
   max-width: 80px;
   object-fit: cover;
 }
+
+.approval-outcome {
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}

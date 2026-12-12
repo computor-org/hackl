@@ -138,6 +138,8 @@ body {
 .approval .title { font-weight: 600; }
 .approval .detail { white-space: pre-wrap; color: var(--muted); font-size: 12px; margin: 6px 0; }
 .approval .actions { display: flex; gap: 8px; }
+.approval .outcome { color: var(--muted); font-size: 12px; }
+.approval.resolved { padding-top: 4px; padding-bottom: 4px; }
 
 #status { color: var(--muted); font-size: 12px; min-height: 16px; }
 
