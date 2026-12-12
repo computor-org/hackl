@@ -22,7 +22,7 @@ test("sendChat posts an OpenAI-compatible chat completion request", async () => 
     model: "loaded-model",
     messages,
     stream: false,
-    temperature: 0.2,
+    max_tokens: 16384,
   });
 });
 
@@ -86,7 +86,7 @@ test("sendChat can request non-thinking Qwen-compatible chat templates", async (
     model: "loaded-model",
     messages,
     stream: false,
-    temperature: 0.2,
+    max_tokens: 16384,
     chat_template_kwargs: { enable_thinking: false },
     enable_thinking: false,
   });
@@ -109,7 +109,7 @@ test("sendChat caps reasoning with thinking_budget_tokens when thinking is allow
     model: "loaded-model",
     messages,
     stream: false,
-    temperature: 0.2,
+    max_tokens: 16384,
     thinking_budget_tokens: 4096,
   });
 });
