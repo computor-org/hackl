@@ -20,6 +20,7 @@
   },
   "scripts": {
     "build": "tsc -p .",
-    "test": "npm run build && node --test tests/*.test.cjs"
+    "test": "npm run build && node --test tests/*.test.cjs",
+    "test:coverage": "npm run build && node --test --experimental-test-coverage --test-coverage-include='dist/**/*.js' --test-coverage-lines=80 --test-coverage-branches=75 --test-coverage-functions=75 tests/*.test.cjs"
   }
 }

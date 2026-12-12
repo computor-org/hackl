@@ -74,7 +74,9 @@ export async function completeWithTools(options: ToolLoopOptions): Promise<ToolL
   const messages = [...options.messages];
   const toolHistory: ToolInteraction[] = [];
   const transcript: ConversationMessage[] = [];
-  const requestCounts = new Map<string, number>();
+  // Identical calls in a row, so an edit-test cycle may rerun the same test.
+  let lastSignature = "";
+  let repeated = 0;
   const invalidToolCalls = new Map<string, number>();
   let compactions = 0;
   options.debug?.("toolLoop.start", { messages: messages.length, maxToolCalls: options.maxToolCalls });
@@ -138,8 +140,8 @@ export async function completeWithTools(options: ToolLoopOptions): Promise<ToolL
     options.debug?.("toolLoop.toolRequest", { toolCalls, request });
     messages.push({ role: "assistant", content });
     const signature = toolSignature(request);
-    const repeated = (requestCounts.get(signature) ?? 0) + 1;
-    requestCounts.set(signature, repeated);
+    repeated = signature === lastSignature ? repeated + 1 : 1;
+    lastSignature = signature;
     if (repeated > 2) {
       options.debug?.("toolLoop.repeatedToolRequest", { toolCalls, request, repeated });
       break;

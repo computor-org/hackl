@@ -16,7 +16,9 @@ servers on their default ports:
 | LM Studio (GGUF and MLX) | 1234 | yes | `/v1/completions` |
 | oMLX (MLX) | 8000 | yes | `/v1/completions` |
 | Strata | 8095 | yes | no, use a separate FIM server |
-| Ollama | 11434 | yes | untested | The agent backend is shared between a VS Code extension and a terminal
+| Ollama | 11434 | yes | untested |
+
+The agent backend is shared between a VS Code extension and a terminal
 CLI, and both expose Model Context Protocol (MCP) tools.
 
 ## Purpose

@@ -3,6 +3,8 @@ import { APPROVAL_SCOPES, allowForSession, allowedCommandPrefixes, normalizeAppr
 import * as path from "node:path";
 import { spawn, ChildProcessWithoutNullStreams } from "node:child_process";
 import * as fs from "node:fs";
+import { StringDecoder } from "node:string_decoder";
+import { OutputBuffer, commandResultText } from "./commandOutput";
 import { classifyCommand, commandLine, commandPrefix } from "./commandPolicy";
 import type {
   CreateFileRequest,
@@ -176,21 +178,18 @@ function spawnCommand(request: RunCommandRequest, cwd: string, options: Workspac
     }
     const child = spawnCommandImpl(wrapped.command, wrapped.args, { cwd, shell: wrapped.shell });
     let done = false;
-    let output = "";
+    const output = new OutputBuffer();
+    const started = Date.now();
     const timeout = setTimeout(() => finish(false, "Command timed out."), request.timeout_ms ?? 120000);
     const abort = () => finish(false, "Command cancelled.");
     options.signal?.addEventListener("abort", abort, { once: true });
-    child.stdout.on("data", (chunk) => appendOutput("stdout", chunk));
-    child.stderr.on("data", (chunk) => appendOutput("stderr", chunk));
+    // One decoder per stream, so a UTF-8 character split across chunks survives.
+    const stdout = new StringDecoder("utf8");
+    const stderr = new StringDecoder("utf8");
+    child.stdout.on("data", (chunk: Buffer) => output.append(stdout.write(chunk)));
+    child.stderr.on("data", (chunk: Buffer) => output.append(stderr.write(chunk)));
     child.on("error", (error) => finish(false, error.message));
-    child.on("close", (code) => finish(code === 0, `exit ${code ?? "unknown"} (${wrapped.label})\n${output}`.trim()));
-
-    function appendOutput(channel: string, chunk: Buffer): void {
-      output += `${channel}: ${chunk.toString()}`;
-      if (output.length > 20000) {
-        output = `${output.slice(0, 20000)}\n[truncated after 20000 characters]`;
-      }
-    }
+    child.on("close", (code) => finish(code === 0, commandResultText(`exit ${code ?? "unknown"}`, wrapped.label, (Date.now() - started) / 1000, output)));
 
     function finish(ok: boolean, content: string): void {
       if (done) return;

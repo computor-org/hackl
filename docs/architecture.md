@@ -142,10 +142,12 @@ Current context target kinds are:
 
 Tool paths are constrained to real workspace paths after symlink resolution.
 File reads and searches skip binary files and files over the tool size limit.
-Tool results are returned as `HACKL_TOOL_RESULT` user messages for the current
-turn and are not stored in the durable transcript. This keeps follow-up prompts
-small and makes cache reuse more plausible because the stable prompt prefix
-changes less.
+Tool results are returned as `HACKL_TOOL_RESULT` user messages. The history
+keeps the tool calls and results of the last two turns, each result cut to 2000
+characters, because a model that sees earlier answers without their tool calls
+starts inventing command output. Older turns keep only the prompt and the
+answer. Command output reaches the model as its first and last 6000 characters,
+since test runners and compilers print their summary last.
 
 Before each model turn, Hackl uses the endpoint's effective context when the
 server reports one. A local context setting is only a fallback for servers that

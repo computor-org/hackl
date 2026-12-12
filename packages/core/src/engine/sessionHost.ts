@@ -54,7 +54,8 @@ export class EngineSessionHost {
 
   async listen(initialAlias?: string, log?: (text: string) => void): Promise<boolean> {
     if (!await this.bind()) return false;
-    this.timer = setInterval(() => { void this.expireLeases(); }, 1000);
+    // A tenth of the lease timeout, at most a second, so an expired lease ends promptly.
+    this.timer = setInterval(() => { void this.expireLeases(); }, Math.min(1000, Math.max(10, this.leaseTimeout() / 10)));
     this.timer.unref();
     if (initialAlias !== undefined || this.options.mode === "foreground") {
       this.owner = { id: "foreground", kind: "serve", pid: process.pid };
