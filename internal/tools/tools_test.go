@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -282,7 +283,7 @@ func TestChainsRunThroughTheShellAndOpaqueLinesAreRefused(t *testing.T) {
 	})
 	os.Mkdir(filepath.Join(root, "sub"), 0o755)
 	r := c.Run(context.Background(), RunCommandRequest{Cmd: "cd sub && pwd | wc -l"})
-	if !r.OK || !strings.Contains(r.Content, "\n1") || len(asked) != 0 {
+	if !r.OK || !regexp.MustCompile(`\n\s*1$`).MatchString(r.Content) || len(asked) != 0 {
 		t.Error(r, asked)
 	}
 	if r := c.Run(context.Background(), RunCommandRequest{Cmd: "echo $(id)"}); r.OK || r.Content != chainRefusal {

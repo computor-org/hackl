@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/computor-org/hackl/internal/config"
 )
 
 // The test binary doubles as a fake llama-server.
@@ -174,14 +176,11 @@ func TestFailedLaunchCleansUpStateAndTheSocket(t *testing.T) {
 	if ReadState() != nil {
 		t.Error("state left behind")
 	}
-	if _, err := os.Stat(filepathSession()); err == nil {
+	if _, err := os.Stat(config.SessionEndpoint()); err == nil {
 		t.Error("socket left behind")
 	}
 }
 
-func filepathSession() string {
-	return filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "hackl", "engine.sock")
-}
 
 func TestNvidiaSMIAndCUDADriver(t *testing.T) {
 	vram, name, n := ParseNvidiaSMI("NVIDIA GeForce RTX 5060 Ti, 16311\nNVIDIA GeForce RTX 5060 Ti, 16311\n")

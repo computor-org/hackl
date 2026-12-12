@@ -3,6 +3,7 @@
 package config
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -77,9 +78,24 @@ const (
 	EngineSession = "engine.sock"
 )
 
+// maxSocketPath is the shortest limit on a Unix socket path (macOS, 104
+// bytes with the terminating zero).
+const maxSocketPath = 100
+
 // SessionEndpoint is the lease coordinator's Unix socket. Windows 10 and
-// later support Unix sockets too, so one form serves every platform.
-func SessionEndpoint() string { return StateFile(EngineSession) }
+// later support Unix sockets too, so one form serves every platform. A state
+// folder too deep for a socket path moves the socket to a per-user folder in
+// /tmp.
+func SessionEndpoint() string {
+	p := StateFile(EngineSession)
+	if len(p) <= maxSocketPath || runtime.GOOS == "windows" {
+		return p
+	}
+	sum := sha256.Sum256([]byte(p))
+	dir := filepath.Join("/tmp", fmt.Sprintf("hackl-%d-%x", os.Getuid(), sum[:4]))
+	os.MkdirAll(dir, 0o700)
+	return filepath.Join(dir, EngineSession)
+}
 
 // ReadJSON decodes file into v and reports whether it could.
 func ReadJSON(file string, v any) bool {
