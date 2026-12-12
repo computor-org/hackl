@@ -26,7 +26,13 @@ export function resolveBinary(extensionPath: string, configured: string | undefi
   const onPath = versionOf("hackl");
   if (onPath && onPath.startsWith(PROTOCOL_VERSION)) return "hackl";
   const bundled = bundledBinary(extensionPath);
-  if (fs.existsSync(bundled)) return bundled;
+  if (fs.existsSync(bundled)) {
+    // A VSIX does not keep the executable bit everywhere.
+    if (process.platform !== "win32") {
+      try { fs.chmodSync(bundled, 0o755); } catch { /* read-only install */ }
+    }
+    return bundled;
+  }
   return "hackl";
 }
 
