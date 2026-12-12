@@ -437,6 +437,14 @@ test("parseToolRequest reads tool calls written in other agents' markup", () => 
     parseToolRequest('<tool_call>\n<function=read_file>\n<parameter=path>\nsrc/a.ts\n</parameter>\n<parameter=start_line>\n3\n</parameter>\n</function>\n</tool_call>'),
     { name: "read_file", path: "src/a.ts", start_line: 3, end_line: undefined },
   );
+  assert.deepEqual(
+    parseToolRequest('Checking.\n\n<tool_call>\n<function=hackl_tool>\n{"name": "run_command", "cmd": "python3", "args": ["-m", "pytest", "-q"]}\n</parameter>\n</invoke>'),
+    { name: "run_command", cmd: "python3", args: ["-m", "pytest", "-q"], timeout_ms: undefined },
+  );
+  assert.deepEqual(
+    parseToolRequest('<tool_call>\n<function=read_file>\n<parameter=path>\nb.py\n</parameter>\n'),
+    { name: "read_file", path: "b.py", start_line: undefined, end_line: undefined },
+  );
 });
 
 test("completeWithTools asks again instead of answering with unreadable tool markup", async () => {
@@ -450,4 +458,12 @@ test("completeWithTools asks again instead of answering with unreadable tool mar
   });
   assert.equal(answer.content, "plain answer");
   assert.match(seen[1], /HACKL_TOOL_RESULT invalid error/);
+});
+
+test("parseToolRequest splits plain words written into cmd", () => {
+  assert.deepEqual(
+    parseToolRequest('HACKL_TOOL {"name":"run_command","cmd":"git commit -m","args":["add mode"]}'),
+    { name: "run_command", cmd: "git", args: ["commit", "-m", "add mode"], timeout_ms: undefined },
+  );
+  assert.equal(parseToolRequest('HACKL_TOOL {"name":"run_command","cmd":"ls | wc -l"}').cmd, "ls | wc -l");
 });

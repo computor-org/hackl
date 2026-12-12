@@ -25,15 +25,43 @@ export function foreignToolJson(content: string): string | undefined {
     const args = parseObject(tagged[3]);
     return args ? merged(tagged[1], args) : undefined;
   }
-  const xml = /<function=([\w.-]+)>([\s\S]*?)<\/function>/.exec(content);
+  const xml = /<function=([\w.-]+)>([\s\S]*?)(?:<\/function>|<\/tool_call>|$)/.exec(content);
   if (xml) {
     const args: Record<string, unknown> = {};
     for (const match of xml[2].matchAll(/<parameter=([\w.-]+)>\n?([\s\S]*?)\n?<\/parameter>/g)) {
       args[match[1]] = parameterValue(match[2]);
     }
-    return merged(xml[1], args);
+    if (Object.keys(args).length) return merged(xml[1], args);
+  }
+  // HACKL_TOOL JSON wrapped in someone else's markup, e.g.
+  // <tool_call><function=hackl_tool>{"name": ...}</parameter></invoke>.
+  const wrapped = firstJsonObject(content);
+  return typeof wrapped?.name === "string" ? JSON.stringify(wrapped) : undefined;
+}
+
+function firstJsonObject(content: string): Record<string, unknown> | undefined {
+  for (let start = content.indexOf("{"); start >= 0; start = content.indexOf("{", start + 1)) {
+    const end = balancedEnd(content, start);
+    if (end < 0) return undefined;
+    const value = parseObject(content.slice(start, end + 1));
+    if (value) return value;
   }
   return undefined;
+}
+
+function balancedEnd(text: string, start: number): number {
+  let depth = 0;
+  let inString = false;
+  for (let index = start; index < text.length; index++) {
+    const char = text[index];
+    if (inString) {
+      if (char === "\\") index++;
+      else if (char === "\"") inString = false;
+    } else if (char === "\"") inString = true;
+    else if (char === "{") depth++;
+    else if (char === "}" && --depth === 0) return index;
+  }
+  return -1;
 }
 
 function merged(name: string, args: Record<string, unknown>): string {

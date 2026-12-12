@@ -374,10 +374,14 @@ function parseRunCommandRequest(payload: Record<string, unknown>): RunCommandReq
   if (payload.args !== undefined && !args) {
     return undefined;
   }
+  // Models often write "git commit -m" into cmd. Plain words run as the argv
+  // they mean; anything shell-like stays whole for the policy to judge.
+  const words = cmd.trim().split(/\s+/);
+  const plain = words.length > 1 && !/["'`$\\|&;<>(){}*?~#]/.test(cmd);
   return {
     name: "run_command",
-    cmd: cmd.trim(),
-    args,
+    cmd: plain ? words[0] : cmd.trim(),
+    args: plain ? [...words.slice(1), ...(args ?? [])] : args,
     timeout_ms: boundedPositiveInteger(payload.timeout_ms, 600000),
   };
 }
