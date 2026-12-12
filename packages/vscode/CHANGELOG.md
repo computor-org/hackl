@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.1
+
+- A local model no longer repeats the same text until its context is full: Hackl stops sending a fixed temperature, so the server's sampling defaults apply, caps an answer at 16384 tokens, and cuts an answer whose end repeats itself and lets the model continue.
+
 ## 0.8.0
 
 - Autocomplete suggests a whole block after a block opener or on an empty line and one line elsewhere, stops as soon as the block ends, and keeps a shown suggestion while you type it out. Code from similar open files of the same language goes into the prompt. `hackl.autocomplete.multiLine` (`auto`, `always`, `off`), `contextFiles` and `disabledLanguages` are settings. The indentation on an empty line is no longer doubled.
