@@ -333,7 +333,8 @@ func (m *Manager) Doctor(ctx context.Context) Doctor {
 		}
 		d.Notes = append(d.Notes, fmt.Sprintf("Runtime: Splash %s (%s build, %s) for Qwen4, Qwen3.8-27B and Qwen3.6-35B-A3B, llama.cpp for other models. Set runtime llama.cpp to opt out.", SplashVersion, SplashFlavor(p), state))
 	}
-	if OMLXSupported() {
+	// Where Splash runs, it is the faster runtime, so oMLX is not advertised.
+	if OMLXSupported() && (m.omlx() || !SplashSupported(p)) {
 		installed := OMLXBin() != ""
 		switch {
 		case m.omlx() && installed:

@@ -194,3 +194,14 @@ func PullSplashDraft(ctx context.Context, m Model, log func(string)) error {
 	}
 	return PullRepo(ctx, m.SplashDraft, SplashDraftDir(m), []string{"config.json", "*.safetensors"}, log)
 }
+
+// RuntimeFor names the runtime that would serve the model on this machine.
+func (m *Manager) RuntimeFor(model Model) string {
+	switch {
+	case m.Config().Runtime == "omlx":
+		return "oMLX"
+	case m.useSplash(model):
+		return fmt.Sprintf("Splash %s (%s build)", SplashVersion, SplashFlavor(m.Probe()))
+	}
+	return "llama.cpp " + LlamacppTag
+}

@@ -1,9 +1,13 @@
 package cli
 
 import (
+	"io"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/computor-org/hackl/internal/agent"
 )
 
 func TestParseFlagsPromptAndSubcommands(t *testing.T) {
@@ -47,5 +51,27 @@ func TestMentionsDropTrailingPunctuation(t *testing.T) {
 	got := Mentions("What is in @shot.png? And @src/a.go:3-9, please.")
 	if len(got) != 2 || got[0].Rel != "shot.png" || got[1].Rel != "src/a.go" || got[1].Start != 3 || got[1].End != 9 {
 		t.Errorf("%+v", got)
+	}
+}
+
+// `hackl doctor` reports; before, the word became an agent prompt.
+func TestDoctorIsACommand(t *testing.T) {
+	if a, err := Parse([]string{"doctor"}); err != nil || a.Command != "doctor" || a.Prompt != "" {
+		t.Fatalf("%+v %v", a, err)
+	}
+}
+
+// A review answer streams into the terminal without its annotation block,
+// whose entries follow as file:line lines.
+func TestReviewAnnotationsPrintAsFileLines(t *testing.T) {
+	var out strings.Builder
+	r := &Renderer{Out: &out, Err: io.Discard}
+	cwd, _ := os.Getwd()
+	for _, piece := range []string{"The volume uses r**2.\n\n``", "`hackl-annota", "tions\n[{\"uri\":\"file://" + cwd + "/geo.py\",\"startLine\":7,\"endLine\":7,\"severity\":\"blocking\",\"message\":\"Use r**3.\"}]\n```\n"} {
+		r.Handle(agent.Event{Type: agent.EvDelta, Channel: "answer", Text: piece})
+	}
+	r.Handle(agent.Event{Type: agent.EvDone})
+	if got := out.String(); got != "The volume uses r**2.\n\ngeo.py:7 blocking: Use r**3.\n" {
+		t.Fatalf("%q", got)
 	}
 }

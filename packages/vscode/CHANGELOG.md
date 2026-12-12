@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.4
+
+- `hackl doctor` shows the machine, the runtime and model Hackl would start, the installed models and the running server. Before, the word started an agent turn.
+- Your and the project's instruction files go into the system message once, instead of into every question: a conversation sends them once rather than with each of its last turns, and the answer follows the language of the question more often when the instructions are partly in another language.
+- `hackl review` prints its findings as `file:line severity: message` lines instead of the JSON block meant for editors.
+- `hackl doctor` and the help name Splash, and no longer suggest oMLX on a Mac that runs Splash.
+
 ## 0.9.3
 
 - Autocomplete in VS Code no longer spins forever: starting the local model runs once in the background, and typing, which cancels each suggestion request, no longer aborts it. The status bar shows the model start with Splash's or llama.cpp's own progress, and nothing spins before the first suggestion in a file.

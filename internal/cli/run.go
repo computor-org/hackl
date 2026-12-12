@@ -61,6 +61,8 @@ func Main(argv []string) int {
 		code, err = ACP(a)
 	case "lsp":
 		code, err = LSP(a)
+	case "doctor":
+		code, err = Doctor(a)
 	default:
 		code, err = run(a)
 	}

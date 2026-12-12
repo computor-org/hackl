@@ -166,6 +166,10 @@ var heads = map[Mode][]string{
 	}, selection),
 }
 
+// language ends the system message: instruction files written partly in
+// another language must not set the language of the answer.
+const language = "Answer in the language of the user's latest message."
+
 // SystemPrompt is the mode's prompt for native or text tool calls.
 func SystemPrompt(m Mode, native bool) string {
 	if native {
@@ -276,7 +280,11 @@ type Input struct {
 	// Catalog lists skills and, for the text protocol, extra tools.
 	Catalog     string
 	Environment string
-	Images      []string
+	// Instructions are the user's and the project's instruction files. They
+	// belong to the system message: there they are sent once and stay a
+	// cacheable prefix, instead of riding along with every turn's question.
+	Instructions string
+	Images       []string
 }
 
 // UserBody joins the editor context, targets and the prompt.
@@ -302,7 +310,7 @@ func UserBody(in Input) string {
 // Messages builds the first request of a turn.
 func Messages(in Input) []chat.Message {
 	var system []string
-	for _, s := range []string{SystemPrompt(in.Mode, in.Native), in.Catalog, in.Environment} {
+	for _, s := range []string{SystemPrompt(in.Mode, in.Native), in.Catalog, in.Environment, in.Instructions, language} {
 		if s != "" {
 			system = append(system, s)
 		}
