@@ -177,7 +177,7 @@ func command(a Args, positional []string) (Args, error) {
 				a.EngineArg = positional[1]
 			}
 			return a, nil
-		case "acp", "lsp":
+		case "acp", "lsp", "doctor":
 			a.Command = positional[0]
 			if len(positional) > 1 {
 				return a, argErr("usage: hackl %s", positional[0])
@@ -214,9 +214,10 @@ Usage:
   hackl [options]                 interactive REPL (in a terminal)
   hackl review [options] [note]   review staged/commit changes
 
-Local engine (managed llama.cpp or oMLX, loopback-only):
+Local engine (managed llama.cpp, Splash or oMLX, loopback-only):
   hackl serve [model]             foreground engine + Hackl WebUI, downloads nothing
   hackl models                    list recommended and installed models
+  hackl doctor                    machine, runtime, recommended model and running server
   hackl models install <model>    download a managed model and its projector
   hackl models remove <model>     remove a managed model (--yes for scripts)
   serve options: --open, --no-open, --host, --port, --token, --allow-yolo

@@ -107,3 +107,16 @@ func TestSkillsAreDiscoveredAndReadInsideTheirFolder(t *testing.T) {
 		t.Error(c)
 	}
 }
+
+// Instruction files go to the system message, once and before the language
+// rule; the question stands alone in the user message.
+func TestInstructionsLeadTheSystemMessageAndTheLanguageRuleEndsIt(t *testing.T) {
+	msgs := Messages(Input{Prompt: "Which colors?", Context: "workspace root: /w", Mode: Ask, Native: true, Instructions: "your instructions: Deutsche Texte richten sich an Leser."})
+	system, user := msgs[0].Content, msgs[len(msgs)-1].Content
+	if !strings.Contains(system, "Deutsche Texte") || !strings.HasSuffix(system, language) {
+		t.Errorf("system: %q", system)
+	}
+	if strings.Contains(user, "Deutsche Texte") || !strings.HasSuffix(user, "Which colors?") {
+		t.Errorf("user: %q", user)
+	}
+}

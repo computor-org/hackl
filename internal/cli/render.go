@@ -4,6 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -24,6 +28,70 @@ type Renderer struct {
 	mu                    sync.Mutex
 	answerStarted         bool
 	ErrorShown            bool
+	// answer and printed: the streamed answer and how much of it is shown.
+	// A review's annotation block is for editors; the terminal shows its
+	// entries as file:line lines once the answer is complete.
+	answer  strings.Builder
+	printed int
+}
+
+const annotationFence = "```hackl-annotations"
+
+// visible is how much of the answer may be shown: everything before the
+// annotation block, and nothing that could be its opening fence still
+// arriving.
+func visible(text string) int {
+	if i := strings.Index(text, annotationFence); i >= 0 {
+		return i
+	}
+	for n := min(len(text), len(annotationFence)-1); n > 0; n-- {
+		if strings.HasPrefix(annotationFence, text[len(text)-n:]) {
+			return len(text) - n
+		}
+	}
+	return len(text)
+}
+
+var annotationBlock = regexp.MustCompile("```hackl-annotations\\s*([\\s\\S]*?)```")
+
+// filePath turns a file URI into a local path; on Windows the URI path
+// carries the drive letter after a slash (file:///D:/w/a.go).
+func filePath(uri string) string {
+	u, err := url.Parse(uri)
+	if err != nil || u.Scheme != "file" {
+		return uri
+	}
+	p := u.Path
+	if len(p) > 2 && p[0] == '/' && p[2] == ':' {
+		p = p[1:]
+	}
+	return filepath.FromSlash(p)
+}
+
+// annotationLines renders an answer's annotation block as file:line lines.
+func annotationLines(answer, cwd string) []string {
+	m := annotationBlock.FindStringSubmatch(answer)
+	if m == nil {
+		return nil
+	}
+	var notes []struct {
+		URI       string `json:"uri"`
+		StartLine int    `json:"startLine"`
+		Severity  string `json:"severity"`
+		Message   string `json:"message"`
+	}
+	if json.Unmarshal([]byte(m[1]), &notes) != nil {
+		return []string{strings.TrimSpace(m[1])}
+	}
+	var out []string
+	for _, n := range notes {
+		path := filePath(n.URI)
+		if rel, err := filepath.Rel(cwd, path); err == nil && !strings.HasPrefix(rel, "..") {
+			path = rel
+		}
+		out = append(out, fmt.Sprintf("%s:%d %s: %s", path, n.StartLine, n.Severity, n.Message))
+	}
+	return out
 }
 
 func (r *Renderer) paint(code, text string) string {
@@ -49,7 +117,12 @@ func (r *Renderer) Handle(e agent.Event) {
 	case agent.EvDelta:
 		if e.Channel == "answer" {
 			r.answerStarted = true
-			fmt.Fprint(r.Out, e.Text)
+			r.answer.WriteString(e.Text)
+			text := r.answer.String()
+			if end := visible(text); end > r.printed {
+				fmt.Fprint(r.Out, text[r.printed:end])
+				r.printed = end
+			}
 		} else if r.Thinking {
 			fmt.Fprint(r.Err, r.paint(dim, e.Text))
 		}
@@ -67,12 +140,25 @@ func (r *Renderer) Handle(e agent.Event) {
 			fmt.Fprintln(r.Err, r.paint(red, "· "+target+" failed: "+reason))
 		}
 	case agent.EvDone:
-		if r.answerStarted && !strings.HasSuffix(e.Content, "\n") {
+		text := r.answer.String()
+		if !r.answerStarted {
+			text = e.Content
+		}
+		cwd, _ := os.Getwd()
+		notes := annotationLines(text, cwd)
+		rest := text[r.printed:]
+		if notes != nil {
+			rest = strings.TrimSpace(text[r.printed:visible(text)])
+		}
+		fmt.Fprint(r.Out, rest)
+		if !strings.HasSuffix(text[:r.printed]+rest, "\n") && text != "" {
 			fmt.Fprintln(r.Out)
 		}
-		if !r.answerStarted && e.Content != "" {
-			fmt.Fprintln(r.Out, e.Content)
+		for _, n := range notes {
+			fmt.Fprintln(r.Out, n)
 		}
+		r.answer.Reset()
+		r.printed, r.answerStarted = 0, false
 	case agent.EvError:
 		r.ErrorShown = true
 		fmt.Fprintln(r.Err, r.paint(red, "error: "+e.Message))

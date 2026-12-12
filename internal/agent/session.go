@@ -278,9 +278,10 @@ func (s *Session) messages(in TurnInput, t *turn) ([]chat.Message, string) {
 	if s.Settings.Vision != nil && !*s.Settings.Vision {
 		images = nil
 	}
-	pin := prompt.Input{Prompt: in.Prompt, Context: s.context(in.Context, t.ws.Root, t.listing, t.home), Mode: in.Mode, Native: native,
+	pin := prompt.Input{Prompt: in.Prompt, Context: s.context(in.Context, t.ws.Root, t.listing), Mode: in.Mode, Native: native,
 		History: in.History, Targets: in.Targets, CreateAnnotations: in.CreateAnnotations,
-		Environment: prompt.Environment(in.Mode, t.ws.Root, s.Settings.Sandbox, time.Now()), Images: images}
+		Environment: prompt.Environment(in.Mode, t.ws.Root, s.Settings.Sandbox, time.Now()), Images: images,
+		Instructions: instructions(t.ws.Root, t.home)}
 	catalog := func(native bool) string {
 		parts := []string{prompt.SkillCatalog(t.skills, native)}
 		if !native {
@@ -294,14 +295,20 @@ func (s *Session) messages(in TurnInput, t *turn) ([]chat.Message, string) {
 	return prompt.Messages(pin), prompt.Messages(textIn)[0].Content
 }
 
-func (s *Session) context(editor, root, listing, home string) string {
+// instructions joins the instruction files for the system message.
+func instructions(root, home string) string {
+	var parts []string
+	for _, f := range prompt.ReadInstructions(root, home) {
+		parts = append(parts, f.Label+", follow them unless the user says otherwise:\n"+f.Text)
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+func (s *Session) context(editor, root, listing string) string {
 	if editor == "" {
 		editor = "[no editor context]"
 	}
 	sections := []string{"workspace root: " + root, editor}
-	for _, f := range prompt.ReadInstructions(root, home) {
-		sections = append(sections, f.Label+", follow them unless the user says otherwise:\n"+f.Text)
-	}
 	if listing != "" {
 		sections = append(sections, "workspace files (collected by Hackl):\n"+listing+"\nUse this inventory for orientation; do not repeat an empty search unless more detail is needed.")
 	}
