@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import type { CreateFileRequest, ReadFileRequest, ReplaceTextRequest, SearchFilesRequest, ToolResult } from "./tools";
+import { applyTextEdits, textEditsOf } from "./tools";
 import type { WorkspaceToolHost } from "./toolRunner";
 
 const MAX_TOOL_FILE_BYTES = 1_000_000;
@@ -109,13 +110,11 @@ async function nodeReplaceText(root: string, request: ReplaceTextRequest): Promi
     const guard = await validateTextFile(filePath);
     if (!guard.ok) return guard;
     const text = await fsp.readFile(filePath, "utf8");
-    const first = text.indexOf(request.old_text);
-    if (first < 0 || text.indexOf(request.old_text, first + request.old_text.length) >= 0) {
-      return { ok: false, content: "old_text must match exactly once in the file." };
-    }
-    const updated = text.slice(0, first) + request.new_text + text.slice(first + request.old_text.length);
-    await fsp.writeFile(filePath, updated, "utf8");
-    return { ok: true, content: `Replaced text in ${request.path}.` };
+    const edits = textEditsOf(request);
+    const result = applyTextEdits(text, edits);
+    if (!result.ok) return { ok: false, content: result.error };
+    await fsp.writeFile(filePath, result.text, "utf8");
+    return { ok: true, content: edits.length > 1 ? `Applied ${edits.length} edits in ${request.path}.` : `Replaced text in ${request.path}.` };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return { ok: false, content: message };

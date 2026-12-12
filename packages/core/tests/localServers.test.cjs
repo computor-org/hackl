@@ -506,3 +506,35 @@ test("resolveChatTarget finds oMLX, Strata and Ollama on their default ports whe
     assert.deepEqual(target, { endpoint: `http://localhost:${port}/v1`, model });
   }
 });
+
+test("LM Studio: the loaded chat model wins over unloaded and embedding entries", async () => {
+  const target = await resolveChatTarget({
+    endpoint: "http://localhost:1234/v1",
+    endpointConfigured: true,
+    fetchImpl: async (url) => {
+      if (String(url).endsWith("/v1/models")) {
+        return { ok: true, status: 200, json: async () => ({ data: [{ id: "text-embedding-nomic-embed-text-v1.5" }, { id: "qwen2.5-coder-7b" }, { id: "qwen3-coder-30b" }] }) };
+      }
+      if (String(url).endsWith("/api/v0/models")) {
+        return { ok: true, status: 200, json: async () => ({ data: [
+          { id: "text-embedding-nomic-embed-text-v1.5", type: "embeddings", state: "loaded" },
+          { id: "qwen2.5-coder-7b", type: "llm", state: "not-loaded" },
+          { id: "qwen3-coder-30b", type: "llm", state: "loaded" },
+        ] }) };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+  });
+  assert.equal(target.model, "qwen3-coder-30b");
+});
+
+test("embedding models are skipped when a server lists them first", async () => {
+  const target = await resolveChatTarget({
+    endpoint: "http://localhost:9000/v1",
+    endpointConfigured: true,
+    fetchImpl: async (url) => String(url).endsWith("/v1/models")
+      ? { ok: true, status: 200, json: async () => ({ data: [{ id: "bge-m3" }, { id: "qwen" }] }) }
+      : { ok: false, status: 404, json: async () => ({}) },
+  });
+  assert.equal(target.model, "qwen");
+});

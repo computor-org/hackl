@@ -77,6 +77,11 @@ Agent and Yolo commands run in a sandbox by default (`auto`):
 | macOS | Seatbelt (`sandbox-exec`) | read everything, write only the workspace and temp directories |
 | Windows | `wrapper` when configured, otherwise none | depends on the wrapper |
 
+On Linux and inside WSL2 install bubblewrap first (`apt install bubblewrap`);
+`hackl models` points it out when it is missing. Hackl itself runs inside WSL2
+like on Linux, and its managed llama.cpp uses the CUDA build there and on any
+NVIDIA machine whose driver supports CUDA 12.8 or later.
+
 The network stays reachable unless `network` is `false`. `wrapper` runs every
 command through a configured prefix instead, for example WSL2 from Windows or an
 Incus container:

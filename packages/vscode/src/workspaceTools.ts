@@ -7,6 +7,8 @@ import {
   createWorkspaceToolRunner as coreCreateWorkspaceToolRunner,
   createNodeWorkspaceHost,
   formatDirectoryListing,
+  applyTextEdits,
+  textEditsOf,
 } from "@hackl/core";
 import type {
   WorkspaceToolHost,
@@ -155,18 +157,27 @@ async function vscodeReplaceText(vscode: typeof vscodeTypes, request: ReplaceTex
     const guard = await validateVsCodeTextFile(uri.fsPath);
     if (!guard.ok) return guard;
     const document = await vscode.workspace.openTextDocument(uri);
-    const range = uniqueVsCodeTextRange(vscode, document, request.old_text);
-    if (!range) {
-      return { ok: false, content: "old_text must match exactly once in the file." };
-    }
+    const edits = textEditsOf(request);
     const edit = new vscode.WorkspaceEdit();
-    edit.replace(uri, range, request.new_text);
+    if (edits.length === 1) {
+      const range = uniqueVsCodeTextRange(vscode, document, request.old_text);
+      if (!range) {
+        return { ok: false, content: "old_text must match exactly once in the file." };
+      }
+      edit.replace(uri, range, request.new_text);
+    } else {
+      // All hunks become one edit of the whole document, so one undo reverts them.
+      const result = applyTextEdits(document.getText(), edits);
+      if (!result.ok) return { ok: false, content: result.error };
+      const whole = new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length));
+      edit.replace(uri, whole, result.text);
+    }
     const applied = await vscode.workspace.applyEdit(edit);
     if (!applied) {
       return { ok: false, content: "VS Code rejected the workspace edit." };
     }
     await document.save();
-    return { ok: true, content: `Replaced text in ${request.path}.` };
+    return { ok: true, content: edits.length > 1 ? `Applied ${edits.length} edits in ${request.path}.` : `Replaced text in ${request.path}.` };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return { ok: false, content: message };

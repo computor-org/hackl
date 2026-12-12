@@ -12,11 +12,39 @@ export interface ReadFileRequest {
   end_line?: number;
 }
 
+export interface TextEdit {
+  old_text: string;
+  new_text: string;
+}
+
 export interface ReplaceTextRequest {
   name: "replace_text";
   path: string;
   old_text: string;
   new_text: string;
+  // Several hunks in one file, applied in order and all or nothing. When set,
+  // old_text/new_text repeat the first hunk.
+  edits?: TextEdit[];
+}
+
+export function textEditsOf(request: ReplaceTextRequest): TextEdit[] {
+  return request.edits?.length ? request.edits : [{ old_text: request.old_text, new_text: request.new_text }];
+}
+
+// Each old_text must match exactly once in the text as left by the hunks before
+// it; the first failure leaves the file untouched.
+export function applyTextEdits(text: string, edits: TextEdit[]): { ok: true; text: string } | { ok: false; error: string } {
+  let current = text;
+  for (let i = 0; i < edits.length; i++) {
+    const { old_text: oldText, new_text: newText } = edits[i];
+    const first = current.indexOf(oldText);
+    if (first < 0 || current.indexOf(oldText, first + oldText.length) >= 0) {
+      const which = edits.length > 1 ? `Edit ${i + 1} of ${edits.length}: ` : "";
+      return { ok: false, error: `${which}old_text must match exactly once in the file${first < 0 ? " (no match)" : " (several matches)"}. Nothing was changed.` };
+    }
+    current = current.slice(0, first) + newText + current.slice(first + oldText.length);
+  }
+  return { ok: true, text: current };
 }
 
 export interface CreateFileRequest {
@@ -79,7 +107,8 @@ export const WORK_TOOL_INSTRUCTIONS = [
   'HACKL_TOOL {"name":"replace_text","path":"X","old_text":"exact old text","new_text":"replacement text"}',
   "New file? create_file writes it whole, parent folders included, never overwriting:",
   'HACKL_TOOL {"name":"create_file","path":"new.py","content":"full text of the new file"}',
-  "replace_text must use a unique exact old_text. No shell commands. Stop when done and summarize changed files plus verification still needed.",
+  "replace_text must use a unique exact old_text; several changes in one file go in one call as \"edits\":[{\"old_text\":...,\"new_text\":...}].",
+  "No shell commands. Stop when done and summarize changed files plus verification still needed.",
 ].join("\n");
 
 export const AGENT_TOOL_INSTRUCTIONS = [
@@ -92,9 +121,10 @@ export const AGENT_TOOL_INSTRUCTIONS = [
   'HACKL_TOOL {"name":"replace_text","path":"X","old_text":"exact old text","new_text":"replacement text"}',
   "New file? create_file writes it whole, parent folders included, never overwriting:",
   'HACKL_TOOL {"name":"create_file","path":"new.py","content":"full text of the new file"}',
+  "Several changes in one file go in one replace_text call as \"edits\":[{\"old_text\":...,\"new_text\":...}].",
   "To run a check, reply ONLY:",
   'HACKL_TOOL {"name":"run_command","cmd":"npm","args":["test"],"timeout_ms":120000}',
-  "Commands are structured: no shell operators, no redirects, no destructive commands, no absolute outside-workspace paths.",
+  "Commands are structured: no shell operators or redirects. Read-only and build/test commands run directly; others, and risky ones such as rm or sudo, wait for the user's approval.",
   "Stop when done and summarize changed files plus command results.",
 ].join("\n");
 
@@ -108,6 +138,7 @@ export const YOLO_TOOL_INSTRUCTIONS = [
   'HACKL_TOOL {"name":"replace_text","path":"X","old_text":"exact old text","new_text":"replacement text"}',
   "New file? create_file writes it whole, parent folders included, never overwriting:",
   'HACKL_TOOL {"name":"create_file","path":"new.py","content":"full text of the new file"}',
+  "Several changes in one file go in one replace_text call as \"edits\":[{\"old_text\":...,\"new_text\":...}].",
   "To run any command, reply ONLY:",
   'HACKL_TOOL {"name":"run_command","cmd":"npm","args":["test"],"timeout_ms":120000}',
   "Yolo mode runs commands through a shell with no policy and no approval prompt. Shell operators and pipes are allowed: put the full command line in cmd, e.g. {\"name\":\"run_command\",\"cmd\":\"grep -r foo . | head\"}.",
@@ -286,6 +317,19 @@ function parseCreateFileRequest(payload: Record<string, unknown>): CreateFileReq
 }
 
 function parseReplaceTextRequest(payload: Record<string, unknown>, path: string): ReplaceTextRequest | undefined {
+  if (Array.isArray(payload.edits)) {
+    const edits: TextEdit[] = [];
+    for (const item of payload.edits) {
+      if (!item || typeof item !== "object") return undefined;
+      const entry = item as Record<string, unknown>;
+      const oldText = stringValue(entry.old_text, entry.old, entry.find, entry.search);
+      const newText = stringValue(entry.new_text, entry.new, entry.replace, entry.replacement);
+      if (!oldText || newText === undefined) return undefined;
+      edits.push({ old_text: oldText, new_text: newText });
+    }
+    if (!edits.length) return undefined;
+    return { name: "replace_text", path, old_text: edits[0].old_text, new_text: edits[0].new_text, edits };
+  }
   const oldText = stringValue(payload.old_text, payload.old, payload.find, payload.search);
   if (oldText === undefined || oldText.length === 0) {
     return undefined;

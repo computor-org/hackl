@@ -368,3 +368,36 @@ test("completeWithTools runs empty-query glob searches instead of rendering them
   assert.match(seen[1].at(-1), /HACKL_TOOL_RESULT search_files ok/);
   assert.equal(answer.content, "I found candidate files.");
 });
+
+test("replace_text accepts several hunks and applies them all or none", () => {
+  const { parseToolRequest, applyTextEdits } = require("../dist/tools.js");
+  const request = parseToolRequest('HACKL_TOOL {"name":"replace_text","path":"a.ts","edits":[{"old_text":"one","new_text":"1"},{"old_text":"two","new_text":"2"}]}');
+  assert.equal(request.edits.length, 2);
+  assert.equal(request.old_text, "one");
+  assert.deepEqual(applyTextEdits("one two three", request.edits), { ok: true, text: "1 2 three" });
+  const failed = applyTextEdits("one two two", request.edits);
+  assert.equal(failed.ok, false);
+  assert.match(failed.error, /Edit 2 of 2: .*several matches.*Nothing was changed/);
+  assert.equal(parseToolRequest('HACKL_TOOL {"name":"replace_text","path":"a.ts","edits":[{"old_text":"","new_text":"x"}]}'), undefined);
+});
+
+test("the Node host writes all hunks or leaves the file untouched", async () => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const { createNodeWorkspaceHost } = require("../dist/index.js");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hackl-edit-"));
+  try {
+    fs.writeFileSync(path.join(root, "a.txt"), "alpha\nbeta\ngamma\n");
+    const host = createNodeWorkspaceHost(root);
+    const bad = await host.replaceText({ name: "replace_text", path: "a.txt", old_text: "alpha", new_text: "A", edits: [{ old_text: "alpha", new_text: "A" }, { old_text: "delta", new_text: "D" }] });
+    assert.equal(bad.ok, false);
+    assert.equal(fs.readFileSync(path.join(root, "a.txt"), "utf8"), "alpha\nbeta\ngamma\n");
+    const good = await host.replaceText({ name: "replace_text", path: "a.txt", old_text: "alpha", new_text: "A", edits: [{ old_text: "alpha", new_text: "A" }, { old_text: "gamma", new_text: "G" }] });
+    assert.equal(good.ok, true);
+    assert.match(good.content, /Applied 2 edits/);
+    assert.equal(fs.readFileSync(path.join(root, "a.txt"), "utf8"), "A\nbeta\nG\n");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

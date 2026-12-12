@@ -12,6 +12,7 @@ import { Renderer, ReportedError, statusLine } from "./render";
 import { runModelsCommand } from "./engineCli";
 import { runServeCommand } from "./serve";
 import { HELP } from "./help";
+import { describeSession, listSessions, loadSession, newSession, saveSession, type CliSession } from "./sessions";
 
 const VERSION = "0.7.1";
 
@@ -91,10 +92,17 @@ async function main(): Promise<void> {
   }
 
   try {
+    const session = pickSession(args, cwd, ctx.model);
+    if (!session) return;
+    const persist = config.persistSessions && args.command !== "review";
+    const save = (): void => { if (persist) saveSession(session); };
     if (interactive && rl) {
-      await runRepl(ctx, rl, args, color);
+      await runRepl(ctx, rl, args, color, session, save);
     } else {
-      await runOneShot(ctx, args, color, reviewOrPrompt(args, oneShotPrompt));
+      await runOneShot(ctx, args, color, reviewOrPrompt(args, oneShotPrompt), session, save);
+    }
+    if (persist && session.history.length && !args.json) {
+      process.stderr.write(`session ${session.id} (hackl --resume ${session.id})\n`);
     }
   } finally {
     await ctx.mcp?.close();
@@ -112,7 +120,27 @@ function reviewOrPrompt(args: CliArgs, oneShotPrompt: string | undefined): strin
   return oneShotPrompt ?? "";
 }
 
-async function runOneShot(ctx: AgentContext, args: CliArgs, color: boolean, prompt: string): Promise<void> {
+// --resume without an id lists this folder's sessions and returns undefined.
+function pickSession(args: CliArgs, cwd: string, model: string): CliSession | undefined {
+  if (args.resume === "") {
+    const sessions = listSessions(cwd);
+    process.stdout.write(sessions.length ? `${sessions.map(describeSession).join("\n")}\n` : "No saved sessions for this folder.\n");
+    return undefined;
+  }
+  if (args.resume) {
+    const session = loadSession(args.resume);
+    if (!session) throw new Error(`no saved session ${args.resume}`);
+    return session;
+  }
+  if (args.continueSession) {
+    const latest = listSessions(cwd)[0];
+    if (latest) return latest;
+    process.stderr.write("hackl: no saved session for this folder, starting a new one.\n");
+  }
+  return newSession(cwd, args.mode, model);
+}
+
+async function runOneShot(ctx: AgentContext, args: CliArgs, color: boolean, prompt: string, session: CliSession, save: () => void): Promise<void> {
   if (!prompt) {
     process.stderr.write("hackl: no prompt. Pass a prompt, pipe stdin, or run interactively.\n");
     process.exit(2);
@@ -120,20 +148,23 @@ async function runOneShot(ctx: AgentContext, args: CliArgs, color: boolean, prom
   const renderer = new Renderer({ json: args.json, color, thinking: args.thinking });
   const review = args.command === "review";
   if (args.mode === "yolo" && !review && !args.json) process.stderr.write(yoloWarning());
-  await runTurn(ctx, {
+  const answer = await runTurn(ctx, {
     prompt,
     mode: review ? "work" : args.mode,
-    history: [],
+    history: session.history,
     renderer,
     staged: args.staged,
     commit: args.commit,
     createAnnotations: review,
   });
+  session.history.push({ role: "user", content: prompt }, { role: "assistant", content: answer });
+  save();
 }
 
-async function runRepl(ctx: AgentContext, rl: readline.Interface, args: CliArgs, color: boolean): Promise<void> {
+async function runRepl(ctx: AgentContext, rl: readline.Interface, args: CliArgs, color: boolean, session: CliSession, save: () => void): Promise<void> {
   let mode: PromptMode = args.mode;
-  const history: ConversationMessage[] = [];
+  const history: ConversationMessage[] = session.history;
+  if (history.length) process.stdout.write(`Resumed session ${session.id} with ${history.filter((m) => m.role === "user").length} earlier turns.\n`);
   process.stdout.write(`${statusLine(mode, ctx.model, color)}  endpoint ${ctx.endpoint}\n`);
   process.stdout.write("Type a prompt, or /help. Ctrl+D to exit.\n");
   if (mode === "yolo") process.stdout.write(yoloWarning());
@@ -152,6 +183,7 @@ async function runRepl(ctx: AgentContext, rl: readline.Interface, args: CliArgs,
     try {
       const answer = await runTurn(ctx, { prompt: line, mode, history: history.slice(0, -1), renderer, staged: args.staged });
       history.push({ role: "assistant", content: answer });
+      save();
     } catch (error) {
       if (!(error instanceof ReportedError)) {
         process.stderr.write(`error: ${error instanceof Error ? error.message : String(error)}\n`);

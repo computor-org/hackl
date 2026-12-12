@@ -88,10 +88,8 @@ test("recognizes the review subcommand", () => {
   assert.equal(a.staged, true);
 });
 
-test("rejects --resume and --session because the CLI stores no sessions", () => {
-  assert.throws(() => parseArgs(["--resume", "go"]), ArgError);
-  assert.throws(() => parseArgs(["--session", "hs-1", "go"]), ArgError);
-  assert.throws(() => parseArgs(["--resume", "go"]), /unknown option: --resume/);
+test("rejects --session; sessions are picked with --resume or --continue", () => {
+  assert.throws(() => parseArgs(["--session", "hs-1", "go"]), /unknown option: --session/);
 });
 
 test("--help lists every option the parser accepts and no others", () => {

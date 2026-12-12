@@ -164,15 +164,18 @@ test("resolveServerBin prefers the pinned managed build and flags an older one a
     assert.equal(old.stale, true);
     assert.match(old.bin, /b10488/);
 
-    const tag = core.LLAMACPP_RELEASE.tag;
-    fs.mkdirSync(path.join(root, tag), { recursive: true });
-    fs.writeFileSync(path.join(root, tag, exe), "");
-    const pinned = await core.resolveServerBin(env);
+    const flavor = "ubuntu-vulkan-x64";
+    const current = core.managedInstallDir(env, flavor);
+    fs.mkdirSync(current, { recursive: true });
+    fs.writeFileSync(path.join(current, exe), "");
+    const pinned = await core.resolveServerBin(env, flavor);
     assert.equal(pinned.stale, undefined);
-    assert.match(pinned.bin, new RegExp(tag));
+    assert.equal(pinned.bin, path.join(current, exe));
+    // A CUDA machine does not reuse the Vulkan build of the same tag.
+    assert.equal((await core.resolveServerBin(env, "ubuntu-cuda-13.5-x64")).stale, true);
 
-    assert.deepEqual(core.removeStaleManagedBins(env), [path.join(root, "b10488")]);
-    assert.ok(fs.existsSync(path.join(root, tag, exe)));
+    assert.deepEqual(core.removeStaleManagedBins(env, flavor), [path.join(root, "b10488")]);
+    assert.ok(fs.existsSync(path.join(current, exe)));
   } finally {
     process.env.HOME = saved.HOME;
     process.env.PATH = saved.PATH;
@@ -270,4 +273,28 @@ test("parseNvidiaSmi adds up the VRAM of every GPU", () => {
   assert.equal(p.vramGB, 31.9);
   assert.equal(p.count, 2);
   assert.equal(p.name, "2x NVIDIA GeForce RTX 5060 Ti");
+});
+
+test("releaseFlavor picks the CUDA build the NVIDIA driver supports, Vulkan otherwise", () => {
+  const driver = (version) => core.parseCudaDriverVersion(`Driver Version: 590.1  CUDA Version: ${version}`);
+  const linux = (version) => core.releaseFlavor({ accelerator: "cuda", cudaDriverVersion: driver(version) }, "linux", "x64");
+  assert.equal(linux("13.1"), "ubuntu-cuda-13.5-x64");
+  assert.equal(linux("12.9"), "ubuntu-cuda-12.8-x64");
+  assert.equal(linux("12.8"), "ubuntu-cuda-12.8-x64");
+  assert.equal(linux("12.2"), "ubuntu-vulkan-x64");
+  assert.equal(core.releaseFlavor({ accelerator: "cpu" }, "linux", "x64"), "ubuntu-vulkan-x64");
+  assert.equal(core.releaseFlavor({ accelerator: "cuda", cudaDriverVersion: driver("13.0") }, "win32", "x64"), "win-cuda-13.5-x64");
+  assert.equal(core.releaseFlavor({ accelerator: "cuda", cudaDriverVersion: driver("12.6") }, "win32", "x64"), "win-cuda-12.4-x64");
+  assert.equal(core.releaseFlavor({ accelerator: "cuda", cudaDriverVersion: driver("12.3") }, "win32", "x64"), "win-vulkan-x64");
+  assert.equal(core.releaseFlavor({}, "darwin", "arm64"), "macos-arm64");
+  for (const flavor of ["ubuntu-cuda-13.5-x64", "ubuntu-cuda-12.8-x64", "win-cuda-13.5-x64", "win-cuda-12.4-x64"]) {
+    const asset = core.LLAMACPP_RELEASE.assets[flavor];
+    assert.ok(asset && asset.extra.length === 1 && /^[0-9a-f]{64}$/.test(asset.extra[0].sha256), flavor);
+  }
+});
+
+test("parseCudaDriverVersion reads the nvidia-smi banner", () => {
+  assert.equal(core.parseCudaDriverVersion("| NVIDIA-SMI 590.48  Driver Version: 590.48  CUDA Version: 13.1  |"), 13.01);
+  assert.equal(core.parseCudaDriverVersion("| NVIDIA-SMI 620.85.02   KMD Version: 620.85.02     CUDA UMD Version: 13.5     |"), 13.05);
+  assert.equal(core.parseCudaDriverVersion("no gpu"), undefined);
 });
