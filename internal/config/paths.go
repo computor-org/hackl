@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 )
@@ -78,22 +77,9 @@ const (
 	EngineSession = "engine.sock"
 )
 
-var unsafeUser = regexp.MustCompile(`[^A-Za-z0-9_-]`)
-
-// SessionEndpoint is the lease coordinator's socket, a named pipe on Windows.
-func SessionEndpoint() string {
-	if runtime.GOOS != "windows" {
-		return StateFile(EngineSession)
-	}
-	user := os.Getenv("USERNAME")
-	if user == "" {
-		user = os.Getenv("USER")
-	}
-	if user == "" {
-		user = home()
-	}
-	return `\\.\pipe\hackl-engine-` + unsafeUser.ReplaceAllString(user, "_")
-}
+// SessionEndpoint is the lease coordinator's Unix socket. Windows 10 and
+// later support Unix sockets too, so one form serves every platform.
+func SessionEndpoint() string { return StateFile(EngineSession) }
 
 // ReadJSON decodes file into v and reports whether it could.
 func ReadJSON(file string, v any) bool {
