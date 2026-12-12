@@ -90,6 +90,12 @@ func ChooseMode(linePrefix, lineSuffix, setting string) Mode {
 	if commentLine.MatchString(linePrefix) {
 		return Single
 	}
+	// Inside round or square brackets the line closes, such as sum(|), the
+	// suggestion is the argument on this line. Between braces an editor
+	// closed, such as f() {|}, it is the block.
+	if strings.TrimSpace(lineSuffix) != "" && strings.TrimSpace(linePrefix) != "" && !strings.HasSuffix(strings.TrimSpace(linePrefix), "{") {
+		return Single
+	}
 	if strings.TrimSpace(linePrefix) == "" || blockOpener.MatchString(linePrefix) {
 		return Multi
 	}
@@ -99,8 +105,52 @@ func ChooseMode(linePrefix, lineSuffix, setting string) Mode {
 // StopsAtNewline: the server may stop at the first line break, except where
 // the answer starts on the next line.
 func StopsAtNewline(m Mode, linePrefix string) bool {
-	return m == Single && !blockOpener.MatchString(linePrefix)
+	return m == Single && !blockOpener.MatchString(linePrefix) && depth(linePrefix) <= 0
 }
+
+// depth counts the brackets a text leaves open.
+func depth(text string) int {
+	d := 0
+	for _, r := range text {
+		switch r {
+		case '(', '[', '{':
+			d++
+		case ')', ']', '}':
+			d--
+		}
+	}
+	return d
+}
+
+// foldedLimit bounds the lines joined into one suggestion.
+const foldedLimit = 12
+
+// folded joins a first line that opens brackets with the lines that close
+// them: models format an argument over several lines, while a suggestion in
+// the middle of a line must stay on it. complete: the brackets closed.
+func folded(text string) (string, bool) {
+	lines := strings.Split(text, "\n")
+	out, d := lines[0], depth(lines[0])
+	if d <= 0 {
+		return out, len(lines) > 1
+	}
+	for _, l := range lines[1:min(len(lines), foldedLimit)] {
+		t := strings.TrimSpace(l)
+		if t == "" {
+			continue
+		}
+		if !strings.HasSuffix(out, "(") && !strings.HasSuffix(out, "[") && !strings.HasSuffix(out, "{") && !strings.ContainsAny(t[:1], ")]},") {
+			out += " "
+		}
+		out += t
+		if d += depth(t); d <= 0 {
+			return out, true
+		}
+	}
+	return out, len(lines) >= foldedLimit
+}
+
+var word = regexp.MustCompile(`[\p{L}\p{N}_]`)
 
 // Shape is what a completion is cut against.
 type Shape struct {
@@ -137,6 +187,10 @@ var completeLine = regexp.MustCompile(`\S[^\n]*\n`)
 func IsFinal(raw string, s Shape, patience int) bool {
 	text := withoutRepeatedIndent(strings.ReplaceAll(raw, "\r\n", "\n"), s.LinePrefix)
 	if s.Mode == Single {
+		if strings.TrimSpace(s.LinePrefix) != "" {
+			_, complete := folded(midLine(withoutEcho(text, s.LinePrefix), s.LinePrefix))
+			return complete
+		}
 		return completeLine.MatchString(text)
 	}
 	_, done, n := block(text, s, false)
@@ -163,7 +217,41 @@ func singleLine(text, linePrefix string) string {
 		}
 		return ""
 	}
+	if strings.TrimSpace(linePrefix) != "" {
+		line, _ := folded(midLine(withoutEcho(text, linePrefix), linePrefix))
+		// A bracket or a comma alone is no suggestion.
+		if !word.MatchString(line) {
+			return ""
+		}
+		return line
+	}
 	return strings.SplitN(text, "\n", 2)[0]
+}
+
+// withoutEcho drops the text before the cursor when the model writes the
+// whole line again, as Qwen4 does: "area = " gets "area = math.pi * r * r".
+func withoutEcho(text, linePrefix string) string {
+	lead := strings.TrimSpace(linePrefix)
+	rest := strings.TrimLeft(text, " \t")
+	if lead == "" || !strings.HasPrefix(rest, lead) {
+		return text
+	}
+	return rest[len(lead):]
+}
+
+// midLine drops the whitespace a model puts before a suggestion in the
+// middle of a line: the text before the cursor already set the spacing,
+// so at most one space stays after a word.
+func midLine(text, linePrefix string) string {
+	rest := strings.TrimLeft(text, " \t")
+	if rest == text || strings.HasPrefix(rest, "\n") {
+		return text
+	}
+	last := linePrefix[len(linePrefix)-1]
+	if last == ' ' || last == '\t' || strings.ContainsRune("([{", rune(last)) {
+		return rest
+	}
+	return " " + rest
 }
 
 var (

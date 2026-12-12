@@ -14,7 +14,7 @@ func TestModes(t *testing.T) {
 	}{
 		{"def area(r):", "", "auto", Multi}, {"    ", "", "auto", Multi}, {"function f() {", "}", "auto", Multi},
 		{"    total = ", "", "auto", Single}, {"    # compute the area:", "", "auto", Single}, {"def area(r):", "", "off", Single},
-		{"    total = ", "", "always", Multi}, {"print(", "value)", "auto", Skip}, {"print(", ")", "auto", Multi}, {"x = f(a", ");", "auto", Single},
+		{"    total = ", "", "always", Multi}, {"print(", "value)", "auto", Skip}, {"print(", ")", "auto", Single}, {"x = f(a", ");", "auto", Single},
 	}
 	for _, c := range cases {
 		if got := ChooseMode(c.prefix, c.suffix, c.setting); got != c.want {
@@ -118,5 +118,26 @@ func TestIndentedEmptyLineAndRambling(t *testing.T) {
 	shape(t, "return 3.14 * r * r\n    print('junk')\n", ret, false, "return 3.14 * r * r")
 	if !IsFinal("return 3.14 * r * r\n    print('junk')\n", ret, 16) {
 		t.Error("return not final")
+	}
+}
+
+// Qwen4 formats an argument over several lines and indents it; in the middle
+// of a line the suggestion is that argument on one line.
+func TestMidLineSuggestionsStayOnTheLine(t *testing.T) {
+	if StopsAtNewline(Single, "total = sum(") || !StopsAtNewline(Single, "total = ") {
+		t.Error("stops inside brackets")
+	}
+	shape(t, "    (\n        value\n        for value in values\n        if value % 2 == 0\n    )", Shape{LinePrefix: "total = sum(", Suffix: ")\n", Mode: Single}, true,
+		"(value for value in values if value % 2 == 0)")
+	shape(t, "  (num) => num % 2 === 0\n);\nconsole.log(evens);", Shape{LinePrefix: "const evens = nums.filter(", Suffix: ");\n", Mode: Single}, true,
+		"(num) => num % 2 === 0")
+	shape(t, "    (", Shape{LinePrefix: "total = sum(", Suffix: ")\n", Mode: Single}, false, "")
+	shape(t, " math.pi * r ** 2\nprint(area)", Shape{LinePrefix: "area =", Mode: Single}, true, " math.pi * r ** 2")
+	shape(t, "area = math.pi * r * r\nprint(area)", Shape{LinePrefix: "area = ", Mode: Single}, true, "math.pi * r * r")
+	if m := ChooseMode("total = sum(", ")", "auto"); m != Single {
+		t.Errorf("inside brackets: %v", m)
+	}
+	if !IsFinal("    (\n        value\n    )\n", Shape{LinePrefix: "sum(", Mode: Single}, 2) || IsFinal("    (\n        value\n", Shape{LinePrefix: "sum(", Mode: Single}, 2) {
+		t.Error("a folded suggestion is final once its brackets close")
 	}
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.2
+
+- Autocomplete in the middle of a line stays on that line: inside brackets it joins an argument the model spreads over several lines, as in `sum((x for x in values if x % 2 == 0))`, drops leading spaces the model adds, and drops a repeat of the text before the cursor (`area = area = ...`).
+- A local server that crashes while `hackl serve` or an editor owns it starts again, at most three times in ten minutes, and a running agent turn continues after its retries.
+
 ## 0.9.1
 
 - Autocomplete works with a server that `hackl serve` started, and with one VS Code starts: it uses the running server with its model name, which picks the FIM format, instead of guessing from a fixed list of ports.

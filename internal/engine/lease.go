@@ -86,7 +86,20 @@ type Host struct {
 	closed       chan struct{}
 	closeOnce    sync.Once
 	logs         map[*func(string)]bool
+	// hostLog is the log of the process that runs the host, such as the
+	// terminal of `hackl serve`.
+	hostLog func(string)
+	// restarts records when a crashed server was started again.
+	restarts   []time.Time
+	restarting bool
 }
+
+// maxRestarts within restartWindow bound the restarts of a server that keeps
+// crashing, so a broken model does not loop forever.
+const (
+	maxRestarts   = 3
+	restartWindow = 10 * time.Minute
+)
 
 func (h *Host) timeout() time.Duration {
 	if h.LeaseTimeout > 0 {
@@ -98,6 +111,7 @@ func (h *Host) timeout() time.Duration {
 // Listen binds the socket; false means another coordinator holds it.
 func (h *Host) Listen(ctx context.Context, initialAlias string, log func(string)) (bool, error) {
 	h.leases, h.logs, h.closed, h.started = map[string]time.Time{}, map[*func(string)]bool{}, make(chan struct{}), time.Now()
+	h.hostLog = log
 	if h.Manager == nil {
 		h.Manager = &Manager{}
 	}
@@ -370,6 +384,7 @@ func (h *Host) expireLoop() {
 				return
 			}
 			h.closeIfUnused()
+			h.reviveEngine(now)
 		}
 	}
 }
@@ -531,4 +546,50 @@ func call(ctx context.Context, r request, log func(string)) (*SessionStatus, err
 		}
 		return nil, errors.New(rep.Error)
 	}
+}
+
+// reviveEngine starts the server again when it died while the host owned it:
+// a running agent turn retries its request and continues.
+func (h *Host) reviveEngine(now time.Time) {
+	h.mu.Lock()
+	if !h.ownsEngine || h.starting != nil || h.restarting {
+		h.mu.Unlock()
+		return
+	}
+	st := ReadState()
+	if st == nil || st.PID <= 0 || Alive(st.PID) {
+		h.mu.Unlock()
+		return
+	}
+	var recent []time.Time
+	for _, t := range h.restarts {
+		if now.Sub(t) < restartWindow {
+			recent = append(recent, t)
+		}
+	}
+	h.restarts = recent
+	log := func(t string) {
+		if h.hostLog != nil {
+			h.hostLog(t)
+		}
+		h.broadcast(t)
+	}
+	if len(recent) >= maxRestarts {
+		h.ownsEngine = false
+		h.mu.Unlock()
+		Stop()
+		log(fmt.Sprintf("the inference server for %s exited %d times within %s; not restarting it (see %s)", st.Alias, maxRestarts, restartWindow, config.StateFile(config.EngineLog)))
+		return
+	}
+	h.restarts = append(h.restarts, now)
+	h.restarting, h.ownsEngine = true, false
+	h.mu.Unlock()
+	go func() {
+		defer func() { h.mu.Lock(); h.restarting = false; h.mu.Unlock() }()
+		Stop()
+		log(fmt.Sprintf("the inference server for %s exited unexpectedly; starting it again", st.Alias))
+		if err := h.ensureEngine(context.Background(), st.Alias, log); err != nil {
+			log("could not start the inference server again: " + err.Error())
+		}
+	}()
 }

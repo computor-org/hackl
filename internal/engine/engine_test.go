@@ -455,3 +455,37 @@ func TestStartupOutputReachesTheLog(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// A server that dies while `hackl serve` owns it starts again, so a running
+// agent turn continues after its retries.
+func TestAHostStartsACrashedServerAgain(t *testing.T) {
+	events := isolated(t)
+	exe, _ := os.Executable()
+	var mu sync.Mutex
+	var said []string
+	h := &Host{Mode: "foreground", Manager: &Manager{ServerBin: exe}}
+	if ok, err := h.Listen(context.Background(), "", func(s string) { mu.Lock(); said = append(said, s); mu.Unlock() }); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	defer h.Close()
+	words := lines(events)
+	pid, _ := strconv.Atoi(words[slices.Index(words, "start")+1])
+	if p, err := os.FindProcess(pid); err == nil {
+		p.Kill()
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	for strings.Count(strings.Join(lines(events), " "), "start") < 2 && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if n := strings.Count(strings.Join(lines(events), " "), "start"); n != 2 {
+		t.Fatalf("%d starts", n)
+	}
+	for time.Now().Before(deadline) && (ReadState() == nil || !Alive(ReadState().PID)) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !strings.Contains(strings.Join(said, "\n"), "exited unexpectedly; starting it again") {
+		t.Errorf("%q", said)
+	}
+}
