@@ -297,3 +297,23 @@ function jsonResponse(payload, status = 200) {
     headers: { "content-type": "application/json" },
   });
 }
+
+test("every request of one backend carries the same session id, a new backend another", async () => {
+  const { createOpenAICompatibleBackend } = require("../dist/chatClient.js");
+  const ids = [];
+  const fetchImpl = async (_url, init) => {
+    ids.push([init.headers["X-Session-Affinity"], init.headers["X-Session-ID"]]);
+    return { ok: true, json: async () => ({ choices: [{ message: { content: "ok" } }] }) };
+  };
+  const first = createOpenAICompatibleBackend({ endpoint: "http://h/v1", model: "m", fetchImpl });
+  await first.complete([{ role: "user", content: "a" }]);
+  await first.complete([{ role: "user", content: "b" }]);
+  await createOpenAICompatibleBackend({ endpoint: "http://h/v1", model: "m", fetchImpl }).complete([{ role: "user", content: "c" }]);
+  assert.match(ids[0][0], /^hackl-[0-9a-f-]{36}$/);
+  assert.equal(ids[0][0], ids[0][1]);
+  assert.equal(ids[1][0], ids[0][0]);
+  assert.notEqual(ids[2][0], ids[0][0]);
+  const pinned = createOpenAICompatibleBackend({ endpoint: "http://h/v1", model: "m", fetchImpl, sessionId: "chat-7" });
+  await pinned.complete([{ role: "user", content: "d" }]);
+  assert.equal(ids[3][0], "chat-7");
+});

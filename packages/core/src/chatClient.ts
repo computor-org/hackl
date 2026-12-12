@@ -1,3 +1,4 @@
+import * as crypto from "node:crypto";
 import { normalizeOpenAIEndpoint } from "./openAIEndpoint";
 
 export interface ChatMessage {
@@ -25,6 +26,10 @@ export interface ChatClientOptions {
   // Bearer token for authenticated OpenAI-compatible endpoints (e.g. OpenRouter).
   // Omitted for keyless local servers (llama.cpp, LM Studio, Ollama).
   apiKey?: string;
+  // One id per conversation. Gateways such as Slopgate send every request
+  // with the same id to the same node, whose prompt cache still holds the
+  // conversation; without it each request recomputes the whole prompt.
+  sessionId?: string;
   fetchImpl?: typeof fetch;
 }
 
@@ -78,10 +83,12 @@ export async function sendChat(messages: ChatMessage[], options: ChatClientOptio
 class OpenAICompatibleBackend implements ChatBackend {
   private readonly endpoint: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly sessionId: string;
 
   constructor(private readonly options: ChatClientOptions) {
     this.endpoint = normalizeOpenAIEndpoint(options.endpoint);
     this.fetchImpl = options.fetchImpl ?? fetch;
+    this.sessionId = options.sessionId ?? `hackl-${crypto.randomUUID()}`;
   }
 
   async complete(messages: ChatMessage[], options: ChatCompleteOptions = {}): Promise<ChatCompletion> {
@@ -123,7 +130,11 @@ class OpenAICompatibleBackend implements ChatBackend {
   }
 
   private buildHeaders(): Record<string, string> {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      "X-Session-Affinity": this.sessionId,
+      "X-Session-ID": this.sessionId,
+    };
     const apiKey = this.options.apiKey?.trim();
     if (apiKey) {
       headers.Authorization = `Bearer ${apiKey}`;
