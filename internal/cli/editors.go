@@ -151,13 +151,23 @@ func LSP(a Args) (int, error) {
 			}
 			s.Endpoint, s.EndpointConfigured, s.Model = endpoint, true, model
 		} else if !s.EndpointConfigured {
-			if engine.DetectServer(ctx) == nil {
+			// The server found here, such as the one `hackl serve` started on
+			// its own port, is the target with the model it lists.
+			if d := engine.DetectServer(ctx); d != nil {
+				s.Endpoint, s.EndpointConfigured = d.Endpoint, true
+				if s.Model == "" {
+					s.Model = d.Model
+				}
+			} else {
 				l, err := engine.Acquire(ctx, engine.AcquireOptions{Kind: "editor", HostCommand: HostCommand()})
 				if err != nil {
 					return "", "", "", err
 				}
 				lease = l
 				s.Endpoint, s.EndpointConfigured = l.Status.Endpoint, l.Status.Endpoint != ""
+				if s.Model == "" {
+					s.Model = l.Status.Model
+				}
 			}
 		}
 		t, err := engine.ResolveTarget(ctx, s.Endpoint, s.EndpointConfigured, s.Model, key, nil)

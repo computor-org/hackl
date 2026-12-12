@@ -56,6 +56,7 @@ type Server struct {
 	settings Settings
 	client   *fim.Client
 	failure  string
+	failedAt time.Time
 	cache    fim.Cache
 	// modelEnds records that the model ended a FIM answer by itself. Chat
 	// models with FIM tokens often never do, so their blocks end early.
@@ -185,18 +186,24 @@ func (s *Server) handle(ctx context.Context, method string, params json.RawMessa
 }
 
 // status tells the client what autocomplete is doing, for a status bar.
+// RetryAfter is how long a failed server resolution stands before the next
+// completion request tries again.
+var RetryAfter = 10 * time.Second
+
 func (s *Server) status(state, text, detail string) {
 	s.conn.Notify("hackl/status", map[string]any{"state": state, "text": text, "detail": detail})
 }
 
 func (s *Server) ensureClient(ctx context.Context) (*fim.Client, error) {
 	s.mu.Lock()
-	c, failure := s.client, s.failure
+	c, failure, failedAt := s.client, s.failure, s.failedAt
 	s.mu.Unlock()
 	if c != nil {
 		return c, nil
 	}
-	if failure != "" {
+	// A server that was not up yet, such as one an editor starts at the same
+	// time, is tried again instead of leaving autocomplete off for the session.
+	if failure != "" && time.Since(failedAt) < RetryAfter {
 		return nil, fmt.Errorf("%s", failure)
 	}
 	s.status("resolving", "Hackl AC", "Resolving the autocomplete server and FIM support...")
@@ -229,7 +236,7 @@ func (s *Server) ensureClient(ctx context.Context) (*fim.Client, error) {
 
 func (s *Server) fail(msg string) {
 	s.mu.Lock()
-	s.failure = msg
+	s.failure, s.failedAt = msg, time.Now()
 	s.mu.Unlock()
 	s.status("unavailable", "Hackl AC", msg)
 }
@@ -347,7 +354,11 @@ func (s *Server) inline(ctx context.Context, params json.RawMessage) (any, error
 		return empty, nil
 	}
 	if !ok {
-		s.status("unavailable", "Hackl AC", "The autocomplete server answers none of /infill, /completion and /v1/completions. Chat-only servers need a separate FIM server in hackl.autocomplete.endpoint.")
+		// Resolve again later: the server may have restarted or changed model.
+		s.mu.Lock()
+		s.client = nil
+		s.mu.Unlock()
+		s.fail("The autocomplete server answers none of /infill, /completion and /v1/completions. Chat-only servers need a separate FIM server in hackl.autocomplete.endpoint.")
 		return empty, nil
 	}
 	if ans.Ended && mode == fim.Multi {
