@@ -208,7 +208,7 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "hackl.activitybar",
+          "id": "hackl-activitybar",
           "title": "Hackl",
           "icon": "media/hackl.svg",
           "when": "hackl.doesNotSupportSecondarySidebar"
@@ -224,7 +224,7 @@
       ]
     },
     "views": {
-      "hackl.activitybar": [
+      "hackl-activitybar": [
         {
           "id": "hackl.chatActivitybar",
           "type": "webview",
