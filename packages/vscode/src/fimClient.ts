@@ -4,7 +4,15 @@ export interface FimRequest {
   prefix: string;
   suffix: string;
   maxTokens: number;
-  multiLine?: boolean;
+  // Stop the server at the first line break. Off for blocks and after a block
+  // opener, where the answer starts on the next line.
+  stopAtNewline?: boolean;
+  // Snippets of other files; only llama.cpp's /infill takes them.
+  extra?: { filename: string; text: string }[];
+  // Streams the answer and stops the server as soon as this returns true.
+  isFinal?: (text: string) => boolean;
+  // Whether the model ended the answer itself rather than at a limit.
+  onEnd?: (ended: boolean) => void;
   signal?: AbortSignal;
 }
 
@@ -20,29 +28,7 @@ export interface FimClientOptions {
   maxPredictMs?: number;
 }
 
-const PREFIX_CHAR_CAP = 4000;
-const SUFFIX_CHAR_CAP = 2000;
-const PREFIX_LINE_CAP = 80;
-const SUFFIX_LINE_CAP = 40;
-const DEFAULT_MAX_PREDICT_MS = 800;
-
-export function capPrefix(prefix: string): string {
-  let trimmed = prefix.slice(-PREFIX_CHAR_CAP);
-  const lines = trimmed.split("\n");
-  if (lines.length > PREFIX_LINE_CAP) {
-    trimmed = lines.slice(-PREFIX_LINE_CAP).join("\n");
-  }
-  return trimmed;
-}
-
-export function capSuffix(suffix: string): string {
-  let trimmed = suffix.slice(0, SUFFIX_CHAR_CAP);
-  const lines = trimmed.split("\n");
-  if (lines.length > SUFFIX_LINE_CAP) {
-    trimmed = lines.slice(0, SUFFIX_LINE_CAP).join("\n");
-  }
-  return trimmed;
-}
+const DEFAULT_MAX_PREDICT_MS = 1000;
 
 export function trimAtStops(text: string, stops: string[]): string {
   let cut = text.length;
@@ -69,11 +55,8 @@ export function dedupeAgainstSuffix(completion: string, suffix: string): string 
 export async function requestFim(options: FimClientOptions, request: FimRequest): Promise<string | undefined> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const root = options.root.replace(/\/+$/, "");
-  const prefix = capPrefix(request.prefix);
-  const suffix = capSuffix(request.suffix);
-  const stops = request.multiLine
-    ? [...options.support.stop, "\n\n\n"]
-    : [...options.support.stop, "\n"];
+  const { prefix, suffix } = request;
+  const stops = request.stopAtNewline ? [...options.support.stop, "\n"] : [...options.support.stop, "\n\n\n"];
 
   if (options.support.dialect === "openai-completions") {
     const text = await tryPost(
@@ -85,10 +68,9 @@ export async function requestFim(options: FimClientOptions, request: FimRequest)
         max_tokens: request.maxTokens,
         temperature: 0.15,
         stop: stops,
-        stream: false,
         ...(options.model ? { model: options.model } : {}),
       },
-      request.signal,
+      request,
       options.apiKey,
       "openai",
     );
@@ -103,14 +85,13 @@ export async function requestFim(options: FimClientOptions, request: FimRequest)
     cache_prompt: true,
     stop: stops,
     t_max_predict_ms: options.maxPredictMs ?? DEFAULT_MAX_PREDICT_MS,
-    stream: false,
     ...(options.model ? { model: options.model } : {}),
   };
   const routes: Record<FimRoute, () => Promise<string | undefined>> = {
     infill: () => tryPost(fetchImpl, `${root}/infill`,
-      { ...sharedBody, input_prefix: prefix, input_suffix: suffix, prompt: "" }, request.signal, options.apiKey),
+      { ...sharedBody, input_prefix: prefix, input_suffix: suffix, prompt: "", ...(request.extra?.length ? { input_extra: request.extra } : {}) }, request, options.apiKey),
     completion: () => tryPost(fetchImpl, `${root}/completion`,
-      { ...sharedBody, prompt: options.support.template(prefix, suffix) }, request.signal, options.apiKey),
+      { ...sharedBody, prompt: options.support.template(prefix, suffix) }, request, options.apiKey),
     // LM Studio, oMLX and other OpenAI-style servers have no llama.cpp routes but
     // pass the FIM markers through as special tokens in a raw text completion.
     "v1-completions": () => tryPost(fetchImpl, openAiCompletionsUrl(options.endpoint ?? root), {
@@ -120,9 +101,8 @@ export async function requestFim(options: FimClientOptions, request: FimRequest)
       // oMLX before 0.8.5 ended generation at once on a bare newline stop;
       // finalise() cuts lines here instead.
       stop: options.support.stop,
-      stream: false,
       ...(options.model ? { model: options.model } : {}),
-    }, request.signal, options.apiKey, "openai"),
+    }, request, options.apiKey, "openai"),
   };
   const known = workingRoute.get(root);
   for (const route of known ? [known] : FIM_ROUTES) {
@@ -149,11 +129,15 @@ export function resetFimRouteCache(): void {
 async function tryPost(
   fetchImpl: typeof fetch,
   url: string,
-  body: unknown,
-  signal: AbortSignal | undefined,
+  body: Record<string, unknown>,
+  request: FimRequest,
   apiKey: string | undefined,
   shape: "llama" | "openai" = "llama",
 ): Promise<string | undefined> {
+  // A local controller, so stopping a finished stream does not abort the caller.
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  request.signal?.addEventListener("abort", abort, { once: true });
   try {
     const response = await fetchImpl(url, {
       method: "POST",
@@ -161,18 +145,68 @@ async function tryPost(
         "Content-Type": "application/json",
         ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
       },
-      body: JSON.stringify(body),
-      signal,
+      body: JSON.stringify({ ...body, stream: Boolean(request.isFinal) }),
+      signal: controller.signal,
     });
     if (!response.ok) return undefined;
-    const data = await response.json() as { content?: unknown; choices?: unknown };
-    if (shape === "openai") {
-      const first = Array.isArray(data.choices) ? data.choices[0] as { text?: unknown } : undefined;
-      return typeof first?.text === "string" ? first.text : undefined;
-    }
-    return typeof data.content === "string" ? data.content : undefined;
+    const streamed = response.headers?.get?.("content-type")?.includes("text/event-stream") && response.body;
+    const answer = streamed ? await readStream(response.body!, request, shape, controller) : piece(await response.json(), shape);
+    if (answer.text === undefined) return undefined;
+    request.onEnd?.(answer.ended);
+    return answer.text;
   } catch {
     return undefined;
+  } finally {
+    request.signal?.removeEventListener("abort", abort);
+  }
+}
+
+interface Piece {
+  text?: string;
+  ended: boolean;
+  last?: boolean;
+}
+
+function piece(data: unknown, shape: "llama" | "openai"): Piece {
+  const record = (data ?? {}) as { content?: unknown; stop?: unknown; stop_type?: unknown; choices?: unknown };
+  if (shape === "openai") {
+    const first = Array.isArray(record.choices) ? record.choices[0] as { text?: unknown; finish_reason?: unknown } : undefined;
+    return { text: typeof first?.text === "string" ? first.text : undefined, ended: first?.finish_reason === "stop", last: first?.finish_reason != null };
+  }
+  const ended = record.stop_type === "eos" || record.stop_type === "word";
+  return { text: typeof record.content === "string" ? record.content : undefined, ended, last: record.stop === true };
+}
+
+// Server-sent events from llama.cpp or an OpenAI-style server. Closing the
+// connection early also stops llama.cpp generating, which frees its slot.
+async function readStream(
+  body: ReadableStream<Uint8Array>,
+  request: FimRequest,
+  shape: "llama" | "openai",
+  controller: AbortController,
+): Promise<Piece> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  let text = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return { text, ended: false };
+    pending += decoder.decode(value, { stream: true });
+    const lines = pending.split("\n");
+    pending = lines.pop() ?? "";
+    for (const line of lines) {
+      const data = line.startsWith("data:") ? line.slice(5).trim() : "";
+      if (!data) continue;
+      if (data === "[DONE]") return { text, ended: false };
+      const next = piece(JSON.parse(data), shape);
+      text += next.text ?? "";
+      if (next.last) return { text, ended: next.ended };
+      if (request.isFinal?.(text)) {
+        controller.abort();
+        return { text, ended: false };
+      }
+    }
   }
 }
 

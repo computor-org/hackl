@@ -465,30 +465,51 @@
         },
         "hackl.autocomplete.maxTokens": {
           "type": "number",
-          "default": 48,
+          "default": 128,
           "minimum": 8,
           "order": 130,
-          "description": "Maximum tokens to predict per inline suggestion."
+          "description": "Maximum tokens to predict per inline suggestion. A block of 16 lines needs about 128."
         },
         "hackl.autocomplete.debounceMs": {
           "type": "number",
-          "default": 150,
+          "default": 120,
           "minimum": 0,
           "order": 140,
-          "description": "Debounce after the last keystroke before requesting autocomplete."
+          "description": "Pause after the last keystroke before requesting a suggestion. Typing along a shown suggestion needs no request."
         },
         "hackl.autocomplete.multiLine": {
-          "type": "boolean",
-          "default": false,
+          "type": "string",
+          "enum": ["auto", "always", "off"],
+          "enumDescriptions": [
+            "A whole block after a block opener ({, :, =>, do) or on an empty line, otherwise one line.",
+            "Always allow blocks.",
+            "One line only, for example for students who should write the code themselves."
+          ],
+          "default": "auto",
           "order": 150,
-          "description": "Allow multi-line inline completions. When off, Hackl stops at the first newline."
+          "description": "Length of inline suggestions."
         },
         "hackl.autocomplete.maxPredictMs": {
           "type": "number",
-          "default": 400,
+          "default": 1000,
           "minimum": 50,
           "order": 160,
-          "description": "Server-side prediction time budget in milliseconds for one autocomplete request."
+          "description": "Server-side time limit in milliseconds for generating one suggestion. One line stops at its line break well before this."
+        },
+        "hackl.autocomplete.contextFiles": {
+          "type": "number",
+          "default": 3,
+          "minimum": 0,
+          "maximum": 10,
+          "order": 170,
+          "description": "Add the most similar code from this many other recently used files of the same language to the prompt, as Copilot does. Works with llama.cpp's /infill. 0 turns it off."
+        },
+        "hackl.autocomplete.disabledLanguages": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["plaintext", "markdown", "scminput"],
+          "order": 180,
+          "description": "Language IDs without inline suggestions."
         }
         }
       },

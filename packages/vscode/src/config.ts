@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { normalizeMcpServers, DEFAULT_MAX_TOOL_CALLS, parsePrivatePaths, parseSandboxConfig } from "@hackl/core";
 import type { HacklConfig, AutocompleteConfig, SandboxConfig } from "@hackl/core";
+import { multiLineSetting } from "./fimPolicy";
 export type { HacklConfig, AutocompleteConfig } from "@hackl/core";
 
 const DEFAULTS = {
@@ -15,10 +16,11 @@ const DEFAULTS = {
   codexCommand: "codex",
   codexModel: "",
   autocompleteEnabled: true,
-  autocompleteMaxTokens: 48,
-  autocompleteDebounceMs: 150,
-  autocompleteMultiLine: false,
-  autocompleteMaxPredictMs: 400,
+  autocompleteMaxTokens: 128,
+  autocompleteDebounceMs: 120,
+  autocompleteMaxPredictMs: 1000,
+  autocompleteContextFiles: 3,
+  autocompleteDisabledLanguages: ["plaintext", "markdown", "scminput"],
 };
 
 interface Inspect<T> {
@@ -69,8 +71,11 @@ export function readHacklConfig(): HacklConfig {
       model: (c.get<string>("autocomplete.model", "") || "").trim(),
       maxTokens: c.get<number>("autocomplete.maxTokens", DEFAULTS.autocompleteMaxTokens),
       debounceMs: c.get<number>("autocomplete.debounceMs", DEFAULTS.autocompleteDebounceMs),
-      multiLine: c.get<boolean>("autocomplete.multiLine", DEFAULTS.autocompleteMultiLine),
+      // Earlier versions took a boolean here.
+      multiLine: multiLineSetting(c.get<unknown>("autocomplete.multiLine", "auto")),
       maxPredictMs: c.get<number>("autocomplete.maxPredictMs", DEFAULTS.autocompleteMaxPredictMs),
+      contextFiles: Math.max(0, Math.min(10, c.get<number>("autocomplete.contextFiles", DEFAULTS.autocompleteContextFiles))),
+      disabledLanguages: stringList(c.get<unknown>("autocomplete.disabledLanguages", DEFAULTS.autocompleteDisabledLanguages)),
     },
     mcp: normalizeMcpServers(c.get<Record<string, unknown>>("mcp", {})),
     sandbox: readSandbox(c),
@@ -88,4 +93,8 @@ function readSandbox(c: vscode.WorkspaceConfiguration): SandboxConfig {
     wrapper: user<string[]>("sandbox.wrapper"),
     writable: user<string[]>("sandbox.writable"),
   });
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }

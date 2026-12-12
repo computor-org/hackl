@@ -57,7 +57,15 @@ anchored to source lines. All edits remain ordinary files you can inspect with
 Git.
 
 Inline autocomplete is enabled by default. The managed Qwen models use the same
-server for chat and fill-in-the-middle completion.
+server for chat and fill-in-the-middle completion. A suggestion is one line in
+the middle of code and a whole block after a block opener (`{`, `:`, `=>`) or
+on an empty line. Students who should write the code themselves can set
+`hackl.autocomplete.multiLine` to `off`. A block is shown only when it ends by
+its own structure (indentation, closing line, `return`) or the model ends it,
+because chat models such as Qwen4 keep writing past the real answer. Code from
+up to three other recently used files of the same language is added to the
+prompt (`hackl.autocomplete.contextFiles`), and suggestions stay valid while
+you type them out.
 
 ## Use another server
 
@@ -94,6 +102,9 @@ non-loopback endpoint.
 - `hackl.engine.enabled`: persistent automatic local-server toggle.
 - `hackl.endpoint` / `hackl.model`: use an external server.
 - `hackl.autocomplete.enabled`: inline completion toggle.
+- `hackl.autocomplete.multiLine`: `auto`, `always` or `off`.
+- `hackl.autocomplete.contextFiles`: other files in the prompt, `0` turns it off.
+- `hackl.autocomplete.disabledLanguages`: no suggestions in these languages.
 
 ## Safety and privacy
 

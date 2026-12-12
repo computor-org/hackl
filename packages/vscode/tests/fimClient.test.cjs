@@ -2,8 +2,6 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
   requestFim,
-  capPrefix,
-  capSuffix,
   trimAtStops,
   dedupeAgainstSuffix,
   resetFimRouteCache,
@@ -25,19 +23,6 @@ function ok(content) {
 function notOk() {
   return { ok: false, json: async () => ({}) };
 }
-
-test("capPrefix keeps tail under cap", () => {
-  assert.equal(capPrefix("a".repeat(5000)).length, 4000);
-});
-
-test("capSuffix keeps head under cap", () => {
-  assert.equal(capSuffix("b".repeat(3000)).length, 2000);
-});
-
-test("capPrefix limits by line count too", () => {
-  const result = capPrefix(new Array(200).fill("x").join("\n"));
-  assert.equal(result.split("\n").length, 80);
-});
 
 test("trimAtStops cuts at first stop", () => {
   assert.equal(trimAtStops("foo<|im_end|>bar", ["<|im_end|>"]), "foo");
@@ -99,7 +84,7 @@ test("requestFim returns an empty string when the endpoint answers with nothing 
   // is an empty suggestion, not an unreachable endpoint.
   const result = await requestFim(
     { root: "http://localhost:8080", support: QWEN_SUPPORT, fetchImpl: async () => ({ ok: true, json: async () => ({ content: "\nfoo" }) }) },
-    { prefix: "p", suffix: "s", maxTokens: 16 },
+    { prefix: "p", suffix: "s", maxTokens: 16, stopAtNewline: true },
   );
   assert.equal(result, "");
 });
@@ -125,7 +110,7 @@ test("requestFim uses POST /v1/completions on the openai-completions dialect", a
       support: OPENAI_SUPPORT,
       fetchImpl,
     },
-    { prefix: "def squared(n):\n    return", suffix: "\n", maxTokens: 16 },
+    { prefix: "def squared(n):\n    return", suffix: "\n", maxTokens: 16, stopAtNewline: true },
   );
   assert.equal(result, "n*n");
   assert.equal(calls.length, 1);
@@ -146,7 +131,7 @@ test("requestFim adds /v1 to the openai fallback url when the endpoint lacks it"
   };
   await requestFim(
     { root: "https://gateway.example", endpoint: "https://gateway.example/", support: OPENAI_SUPPORT, fetchImpl },
-    { prefix: "p", suffix: "s", maxTokens: 8, multiLine: true },
+    { prefix: "p", suffix: "s", maxTokens: 8 },
   );
   assert.equal(calls.length, 1);
   assert.equal(calls[0], "https://gateway.example/v1/completions");
@@ -204,7 +189,7 @@ test("requestFim cuts a /v1/completions answer at the line break in single-line 
   const fetchImpl = async (url) => String(url).endsWith("/v1/completions") ? openAiOk("a + b\n    pass") : notOk();
   const result = await requestFim(
     { root: "http://localhost:8000", endpoint: "http://localhost:8000/v1", support: QWEN_SUPPORT, fetchImpl },
-    { prefix: "def add(a, b):\n    return ", suffix: "\n", maxTokens: 16 },
+    { prefix: "def add(a, b):\n    return ", suffix: "\n", maxTokens: 16, stopAtNewline: true },
   );
   assert.equal(result, "a + b");
 });
@@ -229,4 +214,35 @@ test("requestFim reuses the route that answered and probes again after it fails"
   calls.length = 0;
   await requestFim(options, request);
   assert.equal(calls.length, 3);
+});
+
+test("requestFim sends snippets of other files to /infill as input_extra", async () => {
+  const bodies = [];
+  const fetchImpl = async (_url, init) => { bodies.push(JSON.parse(init.body)); return ok("x"); };
+  await requestFim(
+    { root: "http://localhost:8080", support: QWEN_SUPPORT, fetchImpl },
+    { prefix: "p", suffix: "s", maxTokens: 8, extra: [{ filename: "util.py", text: "def helper(): pass" }] },
+  );
+  assert.deepEqual(bodies[0].input_extra, [{ filename: "util.py", text: "def helper(): pass" }]);
+});
+
+test("requestFim streams and closes the connection once the answer is final", async () => {
+  let aborted = false;
+  let body;
+  const events = ["first line\n", "second\n", "never read\n"].map((content) => `data: ${JSON.stringify({ content, stop: false })}\n\n`);
+  const fetchImpl = async (_url, init) => {
+    body = JSON.parse(init.body);
+    init.signal.addEventListener("abort", () => { aborted = true; });
+    const stream = new ReadableStream({ start(controller) { for (const event of events) controller.enqueue(new TextEncoder().encode(event)); } });
+    return { ok: true, headers: new Headers({ "content-type": "text/event-stream" }), body: stream };
+  };
+  let ended;
+  const result = await requestFim(
+    { root: "http://localhost:8080", support: QWEN_SUPPORT, fetchImpl },
+    { prefix: "p", suffix: "s", maxTokens: 64, isFinal: (text) => text.split("\n").length > 2, onEnd: (value) => { ended = value; } },
+  );
+  assert.equal(body.stream, true);
+  assert.equal(result, "first line\nsecond\n");
+  assert.equal(aborted, true);
+  assert.equal(ended, false);
 });
