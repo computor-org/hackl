@@ -16,6 +16,15 @@ import (
 // Runner runs one tool call.
 type Runner func(context.Context, tools.Call) tools.Result
 
+type callKey struct{}
+
+// CallID is the id of the tool call a context runs in, so an approval can
+// name the call it is for.
+func CallID(ctx context.Context) string {
+	id, _ := ctx.Value(callKey{}).(string)
+	return id
+}
+
 // Loop is one turn's configuration.
 type Loop struct {
 	Backend chat.Backend
@@ -65,7 +74,7 @@ func (l *Loop) Turn(ctx context.Context, msgs []chat.Message) (Answer, error) {
 	}
 	var transcript []chat.Message
 	var last *lastResult
-	lastSig, repeated, compactions, used := "", 0, 0, 0
+	lastSig, repeated, compactions, used, textCalls := "", 0, 0, 0, 0
 	invalid := map[string]int{}
 	for {
 		if err := ctx.Err(); err != nil {
@@ -92,6 +101,12 @@ func (l *Loop) Turn(ctx context.Context, msgs []chat.Message) (Answer, error) {
 			continue
 		}
 		calls := step.calls
+		for i := range calls {
+			if calls[i].ID == "" {
+				textCalls++
+				calls[i].ID = fmt.Sprintf("hackl_%d", textCalls)
+			}
+		}
 		if len(calls) == 0 {
 			if tools.ContainsToolCall(step.content) {
 				invalid[step.content]++
@@ -195,7 +210,7 @@ func (l *Loop) runAll(ctx context.Context, calls []tools.Call, emit func(Event))
 	run := func(i int) {
 		c := calls[i]
 		emit(Event{Type: EvToolCall, ID: c.ID, Name: c.Name, Args: c.Summary(), Input: c.Args})
-		r := l.Run(ctx, c)
+		r := l.Run(context.WithValue(ctx, callKey{}, c.ID), c)
 		results[i] = r
 		ev := Event{Type: EvToolResult, ID: c.ID, Name: c.Name, Args: c.Summary(), OK: r.OK, Output: r.Content}
 		if !r.OK {

@@ -1,0 +1,200 @@
+package acp
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/computor-org/hackl/internal/agent"
+	"github.com/computor-org/hackl/internal/app"
+	"github.com/computor-org/hackl/internal/chat"
+	"github.com/computor-org/hackl/internal/jsonrpc"
+	"github.com/computor-org/hackl/internal/tools"
+)
+
+type scripted struct {
+	mu      sync.Mutex
+	answers []chat.Completion
+	block   chan struct{}
+}
+
+func (s *scripted) Complete(ctx context.Context, msgs []chat.Message, o chat.Options) (chat.Completion, error) {
+	if s.block != nil {
+		select {
+		case <-s.block:
+		case <-ctx.Done():
+			return chat.Completion{}, ctx.Err()
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.answers) == 0 {
+		return chat.Completion{Content: "done"}, nil
+	}
+	c := s.answers[0]
+	s.answers = s.answers[1:]
+	if o.OnDelta != nil && c.Content != "" {
+		o.OnDelta(chat.Answer, c.Content)
+	}
+	return c, nil
+}
+
+func (s *scripted) Close() error { return nil }
+
+type client struct {
+	conn    *jsonrpc.Conn
+	mu      sync.Mutex
+	updates []map[string]any
+	answer  string
+}
+
+func start(t *testing.T, backend chat.Backend, answer string) (*client, string) {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	root := t.TempDir()
+	os.Mkdir(filepath.Join(root, ".git"), 0o755)
+	os.WriteFile(filepath.Join(root, "a.py"), []byte("x = 1\n"), 0o644)
+	open := func(ctx context.Context, cwd string, extra map[string]any, ask tools.Approver) (*app.App, error) {
+		return &app.App{Session: &agent.Session{Backend: backend, Root: cwd, Ask: ask, Settings: agent.Settings{Native: true, ContextTokens: 32768}}}, nil
+	}
+	ar, bw := io.Pipe()
+	br, aw := io.Pipe()
+	c := &client{answer: answer}
+	c.conn = jsonrpc.New(jsonrpc.Lines(ar, aw), func(ctx context.Context, method string, params json.RawMessage) (any, error) {
+		var p map[string]any
+		json.Unmarshal(params, &p)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		switch method {
+		case "session/update":
+			c.updates = append(c.updates, p["update"].(map[string]any))
+		case "session/request_permission":
+			c.updates = append(c.updates, map[string]any{"sessionUpdate": "permission", "options": p["options"], "toolCall": p["toolCall"]})
+			return map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": c.answer}}, nil
+		}
+		return nil, nil
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(func() { cancel(); aw.Close(); bw.Close() })
+	go c.conn.Run(ctx)
+	go Serve(ctx, br, bw, open)
+	var init map[string]any
+	if err := c.conn.Call(ctx, "initialize", map[string]any{"protocolVersion": 1}, &init); err != nil || init["protocolVersion"] != float64(1) {
+		t.Fatal(init, err)
+	}
+	var sess struct {
+		SessionID string `json:"sessionId"`
+		Modes     struct {
+			CurrentModeID string `json:"currentModeId"`
+		} `json:"modes"`
+	}
+	if err := c.conn.Call(ctx, "session/new", map[string]any{"cwd": root, "mcpServers": []any{}}, &sess); err != nil || sess.Modes.CurrentModeID != "agent" {
+		t.Fatal(sess, err)
+	}
+	return c, sess.SessionID
+}
+
+func (c *client) kinds() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []string
+	for _, u := range c.updates {
+		out = append(out, u["sessionUpdate"].(string))
+	}
+	return out
+}
+
+func TestPromptStreamsToolCallsAndTheAnswer(t *testing.T) {
+	b := &scripted{answers: []chat.Completion{
+		{ToolCalls: []chat.ToolCall{{ID: "c1", Name: "replace_text", Arguments: `{"path":"a.py","old_text":"x = 1","new_text":"x = 2"}`}}},
+		{Content: "Changed x."},
+	}}
+	c, id := start(t, b, "once")
+	var res struct {
+		StopReason string `json:"stopReason"`
+	}
+	if err := c.conn.Call(context.Background(), "session/prompt", map[string]any{"sessionId": id, "prompt": []any{map[string]any{"type": "text", "text": "set x to 2"}}}, &res); err != nil {
+		t.Fatal(err)
+	}
+	if res.StopReason != "end_turn" {
+		t.Error(res)
+	}
+	got := strings.Join(c.kinds(), ",")
+	if got != "tool_call,tool_call_update,agent_message_chunk" {
+		t.Fatal(got)
+	}
+	first := c.updates[0]
+	if first["toolCallId"] != "c1" || first["kind"] != "edit" || first["locations"] == nil {
+		t.Errorf("%v", first)
+	}
+	if c.updates[1]["status"] != "completed" {
+		t.Errorf("%v", c.updates[1])
+	}
+}
+
+func TestCommandsAskThroughRequestPermission(t *testing.T) {
+	b := &scripted{answers: []chat.Completion{
+		{ToolCalls: []chat.ToolCall{{ID: "c7", Name: "run_command", Arguments: `{"cmd":"touch","args":["made"]}`}}},
+		{Content: "ok"},
+	}}
+	c, id := start(t, b, "reject")
+	c.conn.Call(context.Background(), "session/prompt", map[string]any{"sessionId": id, "prompt": []any{map[string]any{"type": "text", "text": "touch"}}}, nil)
+	var perm map[string]any
+	for _, u := range c.updates {
+		if u["sessionUpdate"] == "permission" {
+			perm = u
+		}
+	}
+	if perm == nil || perm["toolCall"].(map[string]any)["toolCallId"] != "c7" || len(perm["options"].([]any)) != 4 {
+		t.Fatalf("%v", perm)
+	}
+	var failed bool
+	for _, u := range c.updates {
+		failed = failed || (u["sessionUpdate"] == "tool_call_update" && u["status"] == "failed")
+	}
+	if !failed {
+		t.Error("denied command did not fail")
+	}
+}
+
+func TestCancelEndsThePromptWithCancelled(t *testing.T) {
+	b := &scripted{block: make(chan struct{})}
+	c, id := start(t, b, "once")
+	done := make(chan string, 1)
+	go func() {
+		var res struct {
+			StopReason string `json:"stopReason"`
+		}
+		c.conn.Call(context.Background(), "session/prompt", map[string]any{"sessionId": id, "prompt": []any{map[string]any{"type": "text", "text": "hi"}}}, &res)
+		done <- res.StopReason
+	}()
+	time.Sleep(100 * time.Millisecond)
+	c.conn.Notify("session/cancel", map[string]any{"sessionId": id})
+	select {
+	case r := <-done:
+		if r != "cancelled" {
+			t.Error(r)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("prompt not cancelled")
+	}
+}
+
+func TestBlocksCarryTextImagesAndResources(t *testing.T) {
+	text, images, extra := blocks([]map[string]any{
+		{"type": "text", "text": "look"},
+		{"type": "image", "mimeType": "image/png", "data": "iVBORw0KGgo="},
+		{"type": "resource", "resource": map[string]any{"uri": "file:///w/src/a.go", "text": "package a"}},
+		{"type": "resource_link", "uri": "file:///w/b.go"},
+	}, "/w")
+	if text != "look" || len(images) != 1 || !strings.Contains(extra, "attached src/a.go:\n```\npackage a") || !strings.Contains(extra, "referenced: b.go") {
+		t.Error(text, images, extra)
+	}
+}

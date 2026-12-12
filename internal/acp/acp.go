@@ -1,0 +1,384 @@
+// Package acp serves Hackl over the Agent Client Protocol (v1): JSON-RPC on
+// stdio, as Zed, JetBrains, Neovim and the VS Code client speak it.
+package acp
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/computor-org/hackl/internal/agent"
+	"github.com/computor-org/hackl/internal/app"
+	"github.com/computor-org/hackl/internal/chat"
+	"github.com/computor-org/hackl/internal/checkpoint"
+	"github.com/computor-org/hackl/internal/jsonrpc"
+	"github.com/computor-org/hackl/internal/policy"
+	"github.com/computor-org/hackl/internal/prompt"
+	"github.com/computor-org/hackl/internal/tools"
+)
+
+// ProtocolVersion is the ACP major version Hackl implements.
+const ProtocolVersion = 1
+
+// Opener builds an agent app for a workspace; tests replace it.
+type Opener func(ctx context.Context, cwd string, extraMCP map[string]any, ask tools.Approver) (*app.App, error)
+
+// Server is one ACP connection.
+type Server struct {
+	conn     *jsonrpc.Conn
+	open     Opener
+	mu       sync.Mutex
+	sessions map[string]*session
+	next     int
+}
+
+type session struct {
+	id      string
+	app     *app.App
+	mode    prompt.Mode
+	history []chat.Message
+	mu      sync.Mutex
+	cancel  context.CancelFunc
+}
+
+var modes = []map[string]string{
+	{"id": "ask", "name": "Ask", "description": "Read files and answer; no edits."},
+	{"id": "edit", "name": "Edit", "description": "Read and edit files."},
+	{"id": "work", "name": "Work", "description": "Multi-step edits without commands."},
+	{"id": "agent", "name": "Agent", "description": "Edits plus commands; risky ones ask first."},
+}
+
+// Serve runs until the stream ends.
+func Serve(ctx context.Context, r io.Reader, w io.Writer, open Opener) error {
+	s := &Server{open: open, sessions: map[string]*session{}}
+	s.conn = jsonrpc.New(jsonrpc.Lines(r, w), s.handle)
+	err := s.conn.Run(ctx)
+	s.mu.Lock()
+	for _, ss := range s.sessions {
+		if ss.cancel != nil {
+			ss.cancel()
+		}
+		ss.app.Close()
+	}
+	s.mu.Unlock()
+	return err
+}
+
+func bad(msg string) error { return &jsonrpc.Error{Code: jsonrpc.InvalidParams, Message: msg} }
+
+func (s *Server) handle(ctx context.Context, method string, params json.RawMessage) (any, error) {
+	switch method {
+	case "initialize":
+		return map[string]any{
+			"protocolVersion": ProtocolVersion,
+			"agentCapabilities": map[string]any{
+				"loadSession":        false,
+				"promptCapabilities": map[string]any{"image": true, "audio": false, "embeddedContext": true},
+				"mcpCapabilities":    map[string]any{"http": true, "sse": false},
+			},
+			"agentInfo":   map[string]any{"name": "hackl", "title": "Hackl", "version": app.Version},
+			"authMethods": []any{},
+		}, nil
+	case "authenticate":
+		return map[string]any{}, nil
+	case "session/new":
+		return s.newSession(ctx, params)
+	case "session/prompt":
+		return s.prompt(ctx, params)
+	case "session/set_mode":
+		var p struct{ SessionID, ModeID string }
+		json.Unmarshal(params, &p)
+		ss := s.get(p.SessionID)
+		if ss == nil {
+			return nil, bad("unknown session")
+		}
+		if prompt.ParseMode(p.ModeID) != prompt.Mode(p.ModeID) || p.ModeID == "yolo" {
+			return nil, bad("unknown mode " + p.ModeID)
+		}
+		ss.mu.Lock()
+		ss.mode = prompt.Mode(p.ModeID)
+		ss.mu.Unlock()
+		return map[string]any{}, nil
+	case "session/cancel":
+		var p struct{ SessionID string }
+		json.Unmarshal(params, &p)
+		if ss := s.get(p.SessionID); ss != nil {
+			ss.mu.Lock()
+			if ss.cancel != nil {
+				ss.cancel()
+			}
+			ss.mu.Unlock()
+		}
+		return nil, nil
+	case "_hackl/undo":
+		var p struct{ SessionID string }
+		json.Unmarshal(params, &p)
+		ss := s.get(p.SessionID)
+		if ss == nil {
+			return nil, bad("unknown session")
+		}
+		msg, err := checkpoint.Undo(ss.app.Session.Root)
+		if err != nil {
+			return map[string]any{"ok": false, "message": err.Error()}, nil
+		}
+		return map[string]any{"ok": true, "message": msg}, nil
+	}
+	return nil, &jsonrpc.Error{Code: jsonrpc.MethodNotFound, Message: "Method not found: " + method}
+}
+
+func (s *Server) get(id string) *session {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sessions[id]
+}
+
+// mcpServers converts the client's MCP servers to the config shape.
+func mcpServers(raw []map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, m := range raw {
+		name, _ := m["name"].(string)
+		if name == "" {
+			continue
+		}
+		pairs := func(key string) map[string]any {
+			res := map[string]any{}
+			list, _ := m[key].([]any)
+			for _, item := range list {
+				kv, _ := item.(map[string]any)
+				k, _ := kv["name"].(string)
+				v, _ := kv["value"].(string)
+				if k != "" {
+					res[k] = v
+				}
+			}
+			return res
+		}
+		if u, ok := m["url"].(string); ok {
+			out[name] = map[string]any{"type": "remote", "url": u, "headers": pairs("headers")}
+			continue
+		}
+		cmd, _ := m["command"].(string)
+		if cmd == "" {
+			continue
+		}
+		command := []any{cmd}
+		if args, ok := m["args"].([]any); ok {
+			command = append(command, args...)
+		}
+		out[name] = map[string]any{"type": "local", "command": command, "environment": pairs("env")}
+	}
+	return out
+}
+
+func (s *Server) newSession(ctx context.Context, params json.RawMessage) (any, error) {
+	var p struct {
+		Cwd        string           `json:"cwd"`
+		MCPServers []map[string]any `json:"mcpServers"`
+	}
+	if json.Unmarshal(params, &p) != nil || !filepath.IsAbs(p.Cwd) {
+		return nil, bad("cwd must be an absolute path")
+	}
+	s.mu.Lock()
+	s.next++
+	id := fmt.Sprintf("hackl-%d-%d", os.Getpid(), s.next)
+	s.mu.Unlock()
+	ss := &session{id: id, mode: prompt.Agent}
+	a, err := s.open(ctx, p.Cwd, mcpServers(p.MCPServers), s.approver(id))
+	if err != nil {
+		return nil, err
+	}
+	ss.app = a
+	s.mu.Lock()
+	s.sessions[id] = ss
+	s.mu.Unlock()
+	return map[string]any{"sessionId": id, "modes": map[string]any{"currentModeId": "agent", "availableModes": modes}}, nil
+}
+
+// approver turns Hackl's approvals into session/request_permission.
+func (s *Server) approver(sessionID string) tools.Approver {
+	return func(ctx context.Context, r tools.ApprovalRequest) tools.Approval {
+		options := []map[string]string{{"optionId": "once", "name": r.ApproveLabel, "kind": "allow_once"}}
+		if r.Prefix != "" && len(r.Scopes) > 0 {
+			options[0]["name"] = "Allow once"
+			options = append(options,
+				map[string]string{"optionId": "session", "name": fmt.Sprintf("Allow %q for this session", r.Prefix), "kind": "allow_always"},
+				map[string]string{"optionId": "always", "name": fmt.Sprintf("Always allow %q", r.Prefix), "kind": "allow_always"})
+		}
+		deny := r.DenyLabel
+		if deny == "" {
+			deny = "Deny"
+		}
+		options = append(options, map[string]string{"optionId": "reject", "name": deny, "kind": "reject_once"})
+		title := r.Title
+		if r.Detail != "" {
+			title += "\n" + r.Detail
+		}
+		call := map[string]any{"toolCallId": agent.CallID(ctx), "title": title}
+		if call["toolCallId"] == "" {
+			call["toolCallId"] = "approval"
+		}
+		var res struct {
+			Outcome struct {
+				Outcome  string `json:"outcome"`
+				OptionID string `json:"optionId"`
+			} `json:"outcome"`
+		}
+		if err := s.conn.Call(ctx, "session/request_permission", map[string]any{"sessionId": sessionID, "toolCall": call, "options": options}, &res); err != nil {
+			return tools.Approval{}
+		}
+		if res.Outcome.Outcome != "selected" {
+			return tools.Approval{}
+		}
+		switch res.Outcome.OptionID {
+		case "once":
+			return tools.Approval{Approved: true, Scope: policy.Once}
+		case "session":
+			return tools.Approval{Approved: true, Scope: policy.Session}
+		case "always":
+			return tools.Approval{Approved: true, Scope: policy.Always}
+		}
+		return tools.Approval{}
+	}
+}
+
+func kindOf(name string) string {
+	switch name {
+	case tools.ReadFile, tools.ReadSkill:
+		return "read"
+	case tools.SearchFiles:
+		return "search"
+	case tools.ReplaceText, tools.CreateFile:
+		return "edit"
+	case tools.RunCommand:
+		return "execute"
+	}
+	if strings.HasPrefix(name, "mcp__") {
+		return "fetch"
+	}
+	return "other"
+}
+
+func (s *Server) update(sessionID string, u map[string]any) {
+	s.conn.Notify("session/update", map[string]any{"sessionId": sessionID, "update": u})
+}
+
+func (s *Server) prompt(ctx context.Context, params json.RawMessage) (any, error) {
+	var p struct {
+		SessionID string           `json:"sessionId"`
+		Prompt    []map[string]any `json:"prompt"`
+	}
+	if json.Unmarshal(params, &p) != nil {
+		return nil, bad("bad prompt")
+	}
+	ss := s.get(p.SessionID)
+	if ss == nil {
+		return nil, bad("unknown session")
+	}
+	text, images, extra := blocks(p.Prompt, ss.app.Session.Root)
+	if strings.TrimSpace(text) == "" && len(images) == 0 {
+		return nil, bad("empty prompt")
+	}
+	ss.mu.Lock()
+	if ss.cancel != nil {
+		ss.mu.Unlock()
+		return nil, &jsonrpc.Error{Code: jsonrpc.InvalidRequest, Message: "a prompt is already running in this session"}
+	}
+	turnCtx, cancel := context.WithCancel(ctx)
+	ss.cancel = cancel
+	mode, history := ss.mode, append([]chat.Message(nil), ss.history...)
+	ss.mu.Unlock()
+	defer func() {
+		ss.mu.Lock()
+		ss.cancel = nil
+		ss.mu.Unlock()
+		cancel()
+	}()
+	root := ss.app.Session.Root
+	ans, err := ss.app.Session.Turn(turnCtx, agent.TurnInput{Prompt: text, Context: extra, Mode: mode, History: history, Images: images}, func(e agent.Event) {
+		switch e.Type {
+		case agent.EvDelta:
+			kind := "agent_message_chunk"
+			if e.Channel == "reasoning" {
+				kind = "agent_thought_chunk"
+			}
+			s.update(p.SessionID, map[string]any{"sessionUpdate": kind, "content": map[string]any{"type": "text", "text": e.Text}})
+		case agent.EvToolCall:
+			u := map[string]any{"sessionUpdate": "tool_call", "toolCallId": e.ID, "title": strings.TrimSpace(e.Name + " " + e.Args),
+				"name": e.Name, "kind": kindOf(e.Name), "status": "in_progress", "rawInput": e.Input}
+			if p, ok := e.Input["path"].(string); ok && p != "" {
+				if !filepath.IsAbs(p) {
+					p = filepath.Join(root, p)
+				}
+				u["locations"] = []any{map[string]any{"path": p}}
+			}
+			s.update(p.SessionID, u)
+		case agent.EvToolResult:
+			status := "completed"
+			if !e.OK {
+				status = "failed"
+			}
+			s.update(p.SessionID, map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": e.ID, "status": status,
+				"content": []any{map[string]any{"type": "content", "content": map[string]any{"type": "text", "text": e.Output}}}})
+		}
+	})
+	if turnCtx.Err() != nil && ctx.Err() == nil {
+		return map[string]any{"stopReason": "cancelled"}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	ss.mu.Lock()
+	ss.history = append(append(ss.history, chat.Message{Role: chat.User, Content: text}), ans.Transcript...)
+	ss.history = append(ss.history, chat.Message{Role: chat.Assistant, Content: ans.Content})
+	ss.mu.Unlock()
+	return map[string]any{"stopReason": "end_turn"}, nil
+}
+
+// blocks turns prompt content into text, images and editor context.
+func blocks(content []map[string]any, root string) (text string, images []string, ctx string) {
+	var parts, extra []string
+	for _, b := range content {
+		switch b["type"] {
+		case "text":
+			if t, ok := b["text"].(string); ok {
+				parts = append(parts, t)
+			}
+		case "image":
+			mime, _ := b["mimeType"].(string)
+			data, _ := b["data"].(string)
+			if strings.HasPrefix(mime, "image/") && data != "" {
+				if _, err := base64.StdEncoding.DecodeString(data); err == nil {
+					images = append(images, "data:"+mime+";base64,"+data)
+				}
+			}
+		case "resource_link":
+			uri, _ := b["uri"].(string)
+			extra = append(extra, "referenced: "+displayPath(uri, root))
+		case "resource":
+			r, _ := b["resource"].(map[string]any)
+			uri, _ := r["uri"].(string)
+			if t, ok := r["text"].(string); ok {
+				extra = append(extra, fmt.Sprintf("attached %s:\n```\n%s\n```", displayPath(uri, root), t))
+			}
+		}
+	}
+	return strings.Join(parts, "\n"), images, strings.Join(extra, "\n\n")
+}
+
+func displayPath(uri, root string) string {
+	u, err := url.Parse(uri)
+	if err != nil || u.Scheme != "file" {
+		return uri
+	}
+	if rel, err := filepath.Rel(root, u.Path); err == nil && !strings.HasPrefix(rel, "..") {
+		return rel
+	}
+	return u.Path
+}
