@@ -48,18 +48,21 @@ export async function createAgentContext(input: CreateAgentInput): Promise<Agent
     ? (event, data) => process.stderr.write(`[hackl] ${event} ${data === undefined ? "" : safeJson(data)}\n`)
     : undefined;
 
-  const target = await resolveChatTarget({
-    endpoint: config.endpoint || undefined,
-    endpointConfigured: config.endpointConfigured,
-    preferredModel: config.model || undefined,
-    apiKey: config.apiKey || undefined,
-  });
-
   // Without an explicit model, Codex gets one it offers, never the local
   // endpoint's placeholder name.
   const codexModel = args.codex
     ? config.codexModel || config.model || pickAvailableModel((await detectCodex({ command: config.codexCommand })).models) || ""
     : "";
+  // Codex needs no local server: looking one up would wait for a local model
+  // named like the Codex model, or start the managed engine.
+  const target = args.codex
+    ? { endpoint: "codex", model: codexModel }
+    : await resolveChatTarget({
+      endpoint: config.endpoint || undefined,
+      endpointConfigured: config.endpointConfigured,
+      preferredModel: config.model || undefined,
+      apiKey: config.apiKey || undefined,
+    });
   const backend = args.codex
     ? buildBackend({
         choice: { kind: "codex", model: codexModel },
