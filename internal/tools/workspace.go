@@ -132,9 +132,11 @@ func (w *Workspace) ReadFile(ctx context.Context, r ReadFileRequest, maxChars in
 	}
 	lines := regexp.MustCompile(`\r?\n`).Split(text, -1)
 	start := max(1, r.Start)
+	// Without an end the window runs as far as the character budget allows:
+	// small windows made models read one large file a dozen times.
 	end := r.End
 	if end == 0 {
-		end = min(start+119, len(lines))
+		end = len(lines)
 	}
 	end = min(len(lines), max(start, end))
 	return Result{OK: true, Content: LineRange(lines, start, end, maxChars)}

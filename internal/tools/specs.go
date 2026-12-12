@@ -10,7 +10,7 @@ func prop(kind, desc string) map[string]any { return map[string]any{"type": kind
 
 var (
 	readFileSpec = chat.ToolSpec{Name: ReadFile,
-		Description: "Read a text file as numbered lines (120 at a time unless end_line is given), list a folder's entries (folders end with /), look at an image, or read a PDF's pages as text.",
+		Description: "Read a text file as numbered lines, as many as fit the size limit unless end_line is given, list a folder's entries (folders end with /), look at an image, or read a PDF's pages as text.",
 		Parameters: obj([]string{"path"}, map[string]any{
 			"path":       prop("string", "Path relative to the workspace root."),
 			"start_line": prop("integer", "First line, 1-based. For a PDF, the first page."),

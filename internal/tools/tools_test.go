@@ -53,8 +53,8 @@ func TestReadFileSaysWhichLinesOfHowMany(t *testing.T) {
 		b.WriteString("line\n")
 	}
 	w := workspace(t, map[string]string{"big.txt": b.String()})
-	r := w.ReadFile(context.Background(), ReadFileRequest{Path: "big.txt"}, 100000)
-	if !strings.HasPrefix(r.Content, "1: line") || !strings.HasSuffix(r.Content, "[lines 1-120 of 301; read on with start_line=121, or search_files for a name]") {
+	r := w.ReadFile(context.Background(), ReadFileRequest{Path: "big.txt"}, 1000)
+	if !strings.HasPrefix(r.Content, "1: line") || !strings.HasSuffix(r.Content, "[lines 1-200 of 301; read on with start_line=201, or search_files for a name]") {
 		t.Error(r.Content[len(r.Content)-120:])
 	}
 	r = w.ReadFile(context.Background(), ReadFileRequest{Path: "big.txt", Start: 290, End: 400}, 100000)
