@@ -27,8 +27,21 @@ import (
 // ProtocolVersion is the ACP major version Hackl implements.
 const ProtocolVersion = 1
 
+// OpenRequest says what a session runs on.
+type OpenRequest struct {
+	Cwd string
+	// MCP holds the client's MCP servers in the config shape.
+	MCP map[string]any
+	// Settings override the user's config, from an editor's own settings.
+	Settings map[string]any
+	// Codex selects the Codex backend; Model then names its model.
+	Codex bool
+	Model string
+	Ask   tools.Approver
+}
+
 // Opener builds an agent app for a workspace; tests replace it.
-type Opener func(ctx context.Context, cwd string, extraMCP map[string]any, ask tools.Approver) (*app.App, error)
+type Opener func(ctx context.Context, r OpenRequest) (*app.App, error)
 
 // Server is one ACP connection.
 type Server struct {
@@ -37,11 +50,16 @@ type Server struct {
 	mu       sync.Mutex
 	sessions map[string]*session
 	next     int
+	// Extra answers methods beyond ACP, such as the engine controls.
+	Extra   func(ctx context.Context, method string, params json.RawMessage) (any, bool, error)
+	readFS  bool
+	writeFS bool
 }
 
 type session struct {
 	id      string
 	app     *app.App
+	open    OpenRequest
 	mode    prompt.Mode
 	history []chat.Message
 	mu      sync.Mutex
@@ -56,8 +74,8 @@ var modes = []map[string]string{
 }
 
 // Serve runs until the stream ends.
-func Serve(ctx context.Context, r io.Reader, w io.Writer, open Opener) error {
-	s := &Server{open: open, sessions: map[string]*session{}}
+func Serve(ctx context.Context, r io.Reader, w io.Writer, open Opener, extra func(context.Context, string, json.RawMessage) (any, bool, error)) error {
+	s := &Server{open: open, sessions: map[string]*session{}, Extra: extra}
 	s.conn = jsonrpc.New(jsonrpc.Lines(r, w), s.handle)
 	err := s.conn.Run(ctx)
 	s.mu.Lock()
@@ -76,6 +94,16 @@ func bad(msg string) error { return &jsonrpc.Error{Code: jsonrpc.InvalidParams, 
 func (s *Server) handle(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	switch method {
 	case "initialize":
+		var p struct {
+			ClientCapabilities struct {
+				FS struct {
+					ReadTextFile  bool `json:"readTextFile"`
+					WriteTextFile bool `json:"writeTextFile"`
+				} `json:"fs"`
+			} `json:"clientCapabilities"`
+		}
+		json.Unmarshal(params, &p)
+		s.readFS, s.writeFS = p.ClientCapabilities.FS.ReadTextFile, p.ClientCapabilities.FS.WriteTextFile
 		return map[string]any{
 			"protocolVersion": ProtocolVersion,
 			"agentCapabilities": map[string]any{
@@ -130,6 +158,11 @@ func (s *Server) handle(ctx context.Context, method string, params json.RawMessa
 		}
 		return map[string]any{"ok": true, "message": msg}, nil
 	}
+	if s.Extra != nil {
+		if res, ok, err := s.Extra(ctx, method, params); ok {
+			return res, err
+		}
+	}
 	return nil, &jsonrpc.Error{Code: jsonrpc.MethodNotFound, Message: "Method not found: " + method}
 }
 
@@ -181,6 +214,15 @@ func (s *Server) newSession(ctx context.Context, params json.RawMessage) (any, e
 	var p struct {
 		Cwd        string           `json:"cwd"`
 		MCPServers []map[string]any `json:"mcpServers"`
+		Meta       struct {
+			Hackl struct {
+				Settings map[string]any `json:"settings"`
+				Backend  struct {
+					Kind  string `json:"kind"`
+					Model string `json:"model"`
+				} `json:"backend"`
+			} `json:"hackl"`
+		} `json:"_meta"`
 	}
 	if json.Unmarshal(params, &p) != nil || !filepath.IsAbs(p.Cwd) {
 		return nil, bad("cwd must be an absolute path")
@@ -190,7 +232,9 @@ func (s *Server) newSession(ctx context.Context, params json.RawMessage) (any, e
 	id := fmt.Sprintf("hackl-%d-%d", os.Getpid(), s.next)
 	s.mu.Unlock()
 	ss := &session{id: id, mode: prompt.Agent}
-	a, err := s.open(ctx, p.Cwd, mcpServers(p.MCPServers), s.approver(id))
+	ss.open = OpenRequest{Cwd: p.Cwd, MCP: mcpServers(p.MCPServers), Settings: p.Meta.Hackl.Settings,
+		Codex: p.Meta.Hackl.Backend.Kind == "codex", Model: p.Meta.Hackl.Backend.Model, Ask: s.approver(id)}
+	a, err := s.openApp(ctx, id, ss.open)
 	if err != nil {
 		return nil, err
 	}
@@ -199,6 +243,43 @@ func (s *Server) newSession(ctx context.Context, params json.RawMessage) (any, e
 	s.sessions[id] = ss
 	s.mu.Unlock()
 	return map[string]any{"sessionId": id, "modes": map[string]any{"currentModeId": "agent", "availableModes": modes}}, nil
+}
+
+func (s *Server) openApp(ctx context.Context, id string, r OpenRequest) (*app.App, error) {
+	a, err := s.open(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	if s.readFS && s.writeFS {
+		a.Session.FS = &clientFS{s: s, session: id}
+	}
+	return a, nil
+}
+
+// clientFS reads and writes through the client's fs/* methods.
+type clientFS struct {
+	s       *Server
+	session string
+}
+
+func (f *clientFS) Read(ctx context.Context, path string) (string, error) {
+	var res struct {
+		Content string `json:"content"`
+	}
+	err := f.s.conn.Call(ctx, "fs/read_text_file", map[string]any{"sessionId": f.session, "path": path}, &res)
+	return res.Content, err
+}
+
+func (f *clientFS) Write(ctx context.Context, path, content string) (string, error) {
+	var res struct {
+		Meta struct {
+			Hackl struct {
+				Report string `json:"report"`
+			} `json:"hackl"`
+		} `json:"_meta"`
+	}
+	err := f.s.conn.Call(ctx, "fs/write_text_file", map[string]any{"sessionId": f.session, "path": path, "content": content}, &res)
+	return res.Meta.Hackl.Report, err
 }
 
 // approver turns Hackl's approvals into session/request_permission.
@@ -273,6 +354,20 @@ func (s *Server) prompt(ctx context.Context, params json.RawMessage) (any, error
 	var p struct {
 		SessionID string           `json:"sessionId"`
 		Prompt    []map[string]any `json:"prompt"`
+		Meta      struct {
+			Hackl *struct {
+				Mode              string          `json:"mode"`
+				History           []chat.Message  `json:"history"`
+				Context           string          `json:"context"`
+				Targets           []prompt.Target `json:"targets"`
+				CreateAnnotations bool            `json:"createAnnotations"`
+				MaxToolCalls      int             `json:"maxToolCalls"`
+				Backend           *struct {
+					Kind  string `json:"kind"`
+					Model string `json:"model"`
+				} `json:"backend"`
+			} `json:"hackl"`
+		} `json:"_meta"`
 	}
 	if json.Unmarshal(params, &p) != nil {
 		return nil, bad("bad prompt")
@@ -294,6 +389,29 @@ func (s *Server) prompt(ctx context.Context, params json.RawMessage) (any, error
 	ss.cancel = cancel
 	mode, history := ss.mode, append([]chat.Message(nil), ss.history...)
 	ss.mu.Unlock()
+	in := agent.TurnInput{Prompt: text, Context: extra, Mode: mode, History: history, Images: images}
+	// An editor that keeps the conversation itself sends it, with its own
+	// context, basket and backend.
+	own := p.Meta.Hackl
+	if own != nil {
+		in.History, in.Targets, in.CreateAnnotations, in.MaxToolCalls = own.History, own.Targets, own.CreateAnnotations, own.MaxToolCalls
+		if own.Mode != "" {
+			in.Mode = prompt.ParseMode(own.Mode)
+		}
+		in.Context = strings.TrimSpace(own.Context + "\n\n" + extra)
+		if b := own.Backend; b != nil && (b.Kind == "codex") != ss.open.Codex || b != nil && b.Model != ss.open.Model {
+			next := ss.open
+			next.Codex, next.Model = b.Kind == "codex", b.Model
+			a, err := s.openApp(ctx, p.SessionID, next)
+			if err != nil {
+				return nil, err
+			}
+			ss.mu.Lock()
+			ss.app.Close()
+			ss.app, ss.open = a, next
+			ss.mu.Unlock()
+		}
+	}
 	defer func() {
 		ss.mu.Lock()
 		ss.cancel = nil
@@ -301,8 +419,10 @@ func (s *Server) prompt(ctx context.Context, params json.RawMessage) (any, error
 		cancel()
 	}()
 	root := ss.app.Session.Root
-	ans, err := ss.app.Session.Turn(turnCtx, agent.TurnInput{Prompt: text, Context: extra, Mode: mode, History: history, Images: images}, func(e agent.Event) {
+	ans, err := ss.app.Session.Turn(turnCtx, in, func(e agent.Event) {
 		switch e.Type {
+		case agent.EvPhase, agent.EvTokenBudget, agent.EvUsage:
+			s.conn.Notify("_hackl/event", map[string]any{"sessionId": p.SessionID, "event": e})
 		case agent.EvDelta:
 			kind := "agent_message_chunk"
 			if e.Channel == "reasoning" {
@@ -334,11 +454,14 @@ func (s *Server) prompt(ctx context.Context, params json.RawMessage) (any, error
 	if err != nil {
 		return nil, err
 	}
-	ss.mu.Lock()
-	ss.history = append(append(ss.history, chat.Message{Role: chat.User, Content: text}), ans.Transcript...)
-	ss.history = append(ss.history, chat.Message{Role: chat.Assistant, Content: ans.Content})
-	ss.mu.Unlock()
-	return map[string]any{"stopReason": "end_turn"}, nil
+	if own == nil {
+		ss.mu.Lock()
+		ss.history = append(append(ss.history, chat.Message{Role: chat.User, Content: text}), ans.Transcript...)
+		ss.history = append(ss.history, chat.Message{Role: chat.Assistant, Content: ans.Content})
+		ss.mu.Unlock()
+	}
+	return map[string]any{"stopReason": "end_turn", "_meta": map[string]any{"hackl": map[string]any{
+		"content": ans.Content, "reasoning": ans.Reasoning, "transcript": ans.Transcript, "model": ss.app.Model, "endpoint": ss.app.Endpoint}}}, nil
 }
 
 // blocks turns prompt content into text, images and editor context.

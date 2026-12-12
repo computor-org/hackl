@@ -2,21 +2,24 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
+	"sync"
 
 	"github.com/computor-org/hackl/internal/acp"
 	"github.com/computor-org/hackl/internal/app"
 	"github.com/computor-org/hackl/internal/chat"
+	"github.com/computor-org/hackl/internal/codex"
 	"github.com/computor-org/hackl/internal/config"
 	"github.com/computor-org/hackl/internal/engine"
 	"github.com/computor-org/hackl/internal/fim"
 	"github.com/computor-org/hackl/internal/lsp"
-	"github.com/computor-org/hackl/internal/tools"
 )
 
 // ACP serves the Agent Client Protocol on stdio.
 func ACP(a Args) (int, error) {
+	var mu sync.Mutex
 	var lease *engine.Lease
 	defer func() {
 		if lease != nil {
@@ -25,15 +28,22 @@ func ACP(a Args) (int, error) {
 	}()
 	// Editors share the managed engine with the CLI: without a configured or
 	// running server, the first session takes a lease on it.
-	open := func(ctx context.Context, cwd string, extra map[string]any, ask tools.Approver) (*app.App, error) {
-		s := config.Load(cwd)
-		for k, v := range extra {
+	open := func(ctx context.Context, r acp.OpenRequest) (*app.App, error) {
+		s := config.Load(r.Cwd)
+		s.Apply(r.Settings)
+		for k, v := range r.MCP {
 			s.MCP[k] = v
 		}
-		if !s.EndpointConfigured {
+		if r.Model != "" {
+			s.Model = r.Model
+			s.CodexModel = r.Model
+		}
+		if !r.Codex && !s.EndpointConfigured {
+			mu.Lock()
 			if lease == nil && engine.DetectServer(ctx) == nil {
 				l, err := engine.Acquire(ctx, engine.AcquireOptions{Kind: "editor", HostCommand: HostCommand(), Log: func(t string) { fmt.Fprintln(os.Stderr, t) }})
 				if err != nil {
+					mu.Unlock()
 					return nil, err
 				}
 				lease = l
@@ -41,13 +51,54 @@ func ACP(a Args) (int, error) {
 			if lease != nil && lease.Status.Endpoint != "" {
 				s.Endpoint, s.EndpointConfigured = lease.Status.Endpoint, true
 			}
+			mu.Unlock()
 		}
-		return app.Open(ctx, app.Options{Cwd: cwd, Settings: s, Ask: ask})
+		return app.Open(ctx, app.Options{Cwd: r.Cwd, Settings: s, Codex: r.Codex, Ask: r.Ask})
 	}
-	if err := acp.Serve(context.Background(), os.Stdin, os.Stdout, open); err != nil {
+	if err := acp.Serve(context.Background(), os.Stdin, os.Stdout, open, editorMethods); err != nil {
 		return 1, err
 	}
 	return 0, nil
+}
+
+// editorMethods are Hackl's own ACP methods for the engine panel, the
+// backend picker and the MCP status.
+func editorMethods(ctx context.Context, method string, params json.RawMessage) (any, bool, error) {
+	var p struct {
+		Alias, Key, Value, Command, Endpoint, APIKey string
+	}
+	json.Unmarshal(params, &p)
+	m := &engine.Manager{}
+	switch method {
+	case "_hackl/engine/status":
+		st := engine.QuerySession(ctx)
+		if st == nil {
+			s := m.Status(ctx)
+			st = &engine.SessionStatus{State: s.State, Endpoint: s.Endpoint, Model: s.Model, PID: s.PID}
+		}
+		return st, true, nil
+	case "_hackl/engine/models":
+		return map[string]any{"models": m.Models(), "recommended": m.Recommend().Primary.Alias, "selected": m.Config().Model}, true, nil
+	case "_hackl/engine/doctor":
+		return m.Doctor(ctx), true, nil
+	case "_hackl/engine/set":
+		var setErr error
+		c, err := m.SetConfig(func(c *engine.Config) { _, setErr = c.Set(p.Key, p.Value) })
+		if setErr != nil {
+			return nil, true, setErr
+		}
+		return c, true, err
+	case "_hackl/engine/pull":
+		path, err := m.Pull(ctx, p.Alias, func(string) {})
+		return map[string]any{"path": path}, true, err
+	case "_hackl/codex/detect":
+		return codex.Detect(p.Command), true, nil
+	case "_hackl/servers/probe":
+		return engine.ProbeAll(ctx, engine.Candidates(), p.APIKey), true, nil
+	case "_hackl/servers/models":
+		return engine.ListModels(ctx, p.Endpoint, p.APIKey), true, nil
+	}
+	return nil, false, nil
 }
 
 // LSP serves inline completion on stdio.

@@ -22,6 +22,17 @@ import (
 // it, symlinks included.
 type Workspace struct {
 	Root string
+	// FS, when set, reads and writes text through the editor, so the agent
+	// sees unsaved changes and the editor reports errors after an edit.
+	FS FileSystem
+}
+
+// FileSystem is an editor's view of text files (ACP's fs/* methods).
+type FileSystem interface {
+	Read(ctx context.Context, path string) (string, error)
+	// Write returns what the editor reports after the change, such as new
+	// errors from its language server, or "".
+	Write(ctx context.Context, path, content string) (string, error)
 }
 
 const (
@@ -115,7 +126,7 @@ func (w *Workspace) ReadFile(ctx context.Context, r ReadFileRequest, maxChars in
 	if res, isMedia := readMedia(ctx, path, r.Path, r.Start, r.End, maxChars); isMedia {
 		return res
 	}
-	text, res := readText(path)
+	text, res := w.text(ctx, path)
 	if !res.OK {
 		return res
 	}
@@ -203,8 +214,31 @@ func looksBinary(sample []byte) bool {
 	return true
 }
 
+// text reads a file through the editor when one is attached.
+func (w *Workspace) text(ctx context.Context, path string) (string, Result) {
+	text, res := readText(path)
+	if !res.OK || w.FS == nil {
+		return text, res
+	}
+	if t, err := w.FS.Read(ctx, path); err == nil {
+		return t, Result{OK: true}
+	}
+	return text, res
+}
+
+// write stores content and returns the editor's report.
+func (w *Workspace) write(ctx context.Context, path, content string) (string, error) {
+	if w.FS != nil {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return "", err
+		}
+		return w.FS.Write(ctx, path, content)
+	}
+	return "", writeKeepingMode(path, content)
+}
+
 // ReplaceText applies hunks all or nothing.
-func (w *Workspace) ReplaceText(r ReplaceTextRequest) Result {
+func (w *Workspace) ReplaceText(ctx context.Context, r ReplaceTextRequest) Result {
 	path, exists, ok := w.resolve(r.Path)
 	if !ok {
 		return Fail(outsideWorkspace)
@@ -212,7 +246,7 @@ func (w *Workspace) ReplaceText(r ReplaceTextRequest) Result {
 	if !exists {
 		return Fail("File does not exist: %s", r.Path)
 	}
-	text, res := readText(path)
+	text, res := w.text(ctx, path)
 	if !res.OK {
 		return res
 	}
@@ -220,10 +254,11 @@ func (w *Workspace) ReplaceText(r ReplaceTextRequest) Result {
 	if err != nil {
 		return Fail("%s", err)
 	}
-	if err := writeKeepingMode(path, updated); err != nil {
+	report, err := w.write(ctx, path, updated)
+	if err != nil {
 		return Fail("%s", err)
 	}
-	return Result{OK: true, Content: edit.Summary(r.Path, kinds)}
+	return Result{OK: true, Content: edit.Summary(r.Path, kinds) + report}
 }
 
 func writeKeepingMode(path, content string) error {
@@ -235,7 +270,7 @@ func writeKeepingMode(path, content string) error {
 }
 
 // CreateFile writes a new file, parents included, or rewrites a small one.
-func (w *Workspace) CreateFile(r CreateFileRequest) Result {
+func (w *Workspace) CreateFile(ctx context.Context, r CreateFileRequest) Result {
 	path, exists, ok := w.resolve(r.Path)
 	if !ok {
 		return Fail(outsideWorkspace)
@@ -247,17 +282,25 @@ func (w *Workspace) CreateFile(r CreateFileRequest) Result {
 		if !r.Overwrite {
 			return Fail("%s", FileExistsMessage(r.Path))
 		}
-		old, res := readText(path)
+		old, res := w.text(ctx, path)
 		if !res.OK {
 			return res
 		}
 		if refusal := edit.OverwriteRefusal(r.Path, old, r.Content); refusal != "" {
 			return Fail("%s", refusal)
 		}
-		if err := writeKeepingMode(path, r.Content); err != nil {
+		report, err := w.write(ctx, path, r.Content)
+		if err != nil {
 			return Fail("%s", err)
 		}
-		return Result{OK: true, Content: fmt.Sprintf("Rewrote %s.", r.Path)}
+		return Result{OK: true, Content: fmt.Sprintf("Rewrote %s.", r.Path) + report}
+	}
+	if w.FS != nil {
+		report, err := w.write(ctx, path, r.Content)
+		if err != nil {
+			return Fail("%s", err)
+		}
+		return Result{OK: true, Content: fmt.Sprintf("Created %s.", r.Path) + report}
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return Fail("%s", err)

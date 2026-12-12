@@ -65,6 +65,19 @@ func Load(cwd string) Settings {
 	return s
 }
 
+// Apply layers settings from a map, such as an editor's own settings, over s.
+// Sandbox and private paths count here only when the caller vouches that
+// they are the user's own and not a repository's.
+func (s *Settings) Apply(m map[string]any) {
+	s.apply(m)
+	if sb, ok := m["sandbox"].(map[string]any); ok {
+		s.Sandbox = sb
+	}
+	if pp, ok := m["privatePaths"]; ok {
+		s.PrivatePaths = ParsePrivatePaths(pp)
+	}
+}
+
 func (s *Settings) apply(m map[string]any) {
 	str := func(k string, dst *string) bool {
 		v, ok := m[k].(string)

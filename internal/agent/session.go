@@ -45,7 +45,9 @@ type Session struct {
 	MCP      *mcp.Manager
 	Ask      tools.Approver
 	Audit    func(string)
-	git      *tools.GitGate
+	// FS routes file text through an editor, when one is attached.
+	FS  tools.FileSystem
+	git *tools.GitGate
 }
 
 // TurnInput is one user prompt.
@@ -101,6 +103,7 @@ func (s *Session) Turn(ctx context.Context, in TurnInput, emit func(Event)) (Ans
 	home, _ := os.UserHomeDir()
 	skills := prompt.DiscoverSkills(prompt.SkillDirs(s.Root, home))
 	ws := tools.NewWorkspace(s.Root)
+	ws.FS = s.FS
 	cmds := &tools.Commands{Root: ws.Root, Sandbox: s.Settings.Sandbox, Host: sandbox.Local(), Yolo: perm.Yolo, Audit: s.Audit, Ask: s.Ask, Git: s.git}
 	cp := checkpoint.New(ws.Root, in.Prompt)
 	maxChars := s.Settings.MaxFileChars
@@ -176,13 +179,13 @@ func (s *Session) Turn(ctx context.Context, in TurnInput, emit func(Event)) (Ans
 				if err != nil {
 					return tools.Fail("%s", err)
 				}
-				return ws.ReplaceText(r)
+				return ws.ReplaceText(ctx, r)
 			}
 			r, err := tools.DecodeCreateFile(c.Args)
 			if err != nil {
 				return tools.Fail("%s", err)
 			}
-			return ws.CreateFile(r)
+			return ws.CreateFile(ctx, r)
 		case tools.RunCommand:
 			if !perm.Commands {
 				return tools.Fail("run_command is only available in Agent and Yolo mode.")

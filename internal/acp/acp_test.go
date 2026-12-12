@@ -15,7 +15,6 @@ import (
 	"github.com/computor-org/hackl/internal/app"
 	"github.com/computor-org/hackl/internal/chat"
 	"github.com/computor-org/hackl/internal/jsonrpc"
-	"github.com/computor-org/hackl/internal/tools"
 )
 
 type scripted struct {
@@ -61,8 +60,8 @@ func start(t *testing.T, backend chat.Backend, answer string) (*client, string) 
 	root := t.TempDir()
 	os.Mkdir(filepath.Join(root, ".git"), 0o755)
 	os.WriteFile(filepath.Join(root, "a.py"), []byte("x = 1\n"), 0o644)
-	open := func(ctx context.Context, cwd string, extra map[string]any, ask tools.Approver) (*app.App, error) {
-		return &app.App{Session: &agent.Session{Backend: backend, Root: cwd, Ask: ask, Settings: agent.Settings{Native: true, ContextTokens: 32768}}}, nil
+	open := func(ctx context.Context, r OpenRequest) (*app.App, error) {
+		return &app.App{Session: &agent.Session{Backend: backend, Root: r.Cwd, Ask: r.Ask, Settings: agent.Settings{Native: true, ContextTokens: 32768}}}, nil
 	}
 	ar, bw := io.Pipe()
 	br, aw := io.Pipe()
@@ -84,7 +83,7 @@ func start(t *testing.T, backend chat.Backend, answer string) (*client, string) 
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(func() { cancel(); aw.Close(); bw.Close() })
 	go c.conn.Run(ctx)
-	go Serve(ctx, br, bw, open)
+	go Serve(ctx, br, bw, open, nil)
 	var init map[string]any
 	if err := c.conn.Call(ctx, "initialize", map[string]any{"protocolVersion": 1}, &init); err != nil || init["protocolVersion"] != float64(1) {
 		t.Fatal(init, err)

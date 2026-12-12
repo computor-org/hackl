@@ -48,7 +48,9 @@ func client(t *testing.T, endpoint string) *jsonrpc.Conn {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(func() { cancel(); aw.Close(); bw.Close() })
 	go c.Run(ctx)
-	target := func(ctx context.Context, e, m string) (string, string, string, error) { return endpoint + "/v1", "qwen", "", nil }
+	target := func(ctx context.Context, e, m string) (string, string, string, error) {
+		return endpoint + "/v1", "qwen", "", nil
+	}
 	go Serve(ctx, br, bw, target)
 	var init map[string]any
 	if err := c.Call(ctx, "initialize", map[string]any{"rootUri": "file:///w", "initializationOptions": map[string]any{"autocomplete": map[string]any{"debounceMs": 0}}}, &init); err != nil {

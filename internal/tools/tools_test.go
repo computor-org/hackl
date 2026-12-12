@@ -72,7 +72,7 @@ func TestPathsOutsideTheWorkspaceAreRefused(t *testing.T) {
 			t.Errorf("%s: %+v", p, r)
 		}
 	}
-	if r := w.CreateFile(CreateFileRequest{Path: "link/new.txt", Content: "x"}); r.OK {
+	if r := w.CreateFile(context.Background(), CreateFileRequest{Path: "link/new.txt", Content: "x"}); r.OK {
 		t.Error("created through a symlink that leaves the workspace")
 	}
 	if r := w.ReadFile(context.Background(), ReadFileRequest{Path: "missing.txt"}, 1000); r.Content != "File does not exist: missing.txt" {
@@ -82,31 +82,31 @@ func TestPathsOutsideTheWorkspaceAreRefused(t *testing.T) {
 
 func TestCreateFileWritesNewFilesAndOverwritesOnlySmallOnes(t *testing.T) {
 	w := workspace(t, map[string]string{"old.py": "a\n"})
-	if r := w.CreateFile(CreateFileRequest{Path: "pkg/new.py", Content: "  x = 1\n\n"}); !r.OK {
+	if r := w.CreateFile(context.Background(), CreateFileRequest{Path: "pkg/new.py", Content: "  x = 1\n\n"}); !r.OK {
 		t.Fatal(r)
 	}
 	if got, _ := os.ReadFile(filepath.Join(w.Root, "pkg/new.py")); string(got) != "  x = 1\n\n" {
 		t.Errorf("%q", got)
 	}
-	if r := w.CreateFile(CreateFileRequest{Path: "old.py", Content: "b\n"}); r.OK || !strings.Contains(r.Content, `"overwrite":true`) {
+	if r := w.CreateFile(context.Background(), CreateFileRequest{Path: "old.py", Content: "b\n"}); r.OK || !strings.Contains(r.Content, `"overwrite":true`) {
 		t.Error(r)
 	}
-	if r := w.CreateFile(CreateFileRequest{Path: "old.py", Content: "b\n", Overwrite: true}); !r.OK || r.Content != "Rewrote old.py." {
+	if r := w.CreateFile(context.Background(), CreateFileRequest{Path: "old.py", Content: "b\n", Overwrite: true}); !r.OK || r.Content != "Rewrote old.py." {
 		t.Error(r)
 	}
-	if r := w.CreateFile(CreateFileRequest{Path: "old.py", Content: "# ... rest unchanged\n", Overwrite: true}); r.OK {
+	if r := w.CreateFile(context.Background(), CreateFileRequest{Path: "old.py", Content: "# ... rest unchanged\n", Overwrite: true}); r.OK {
 		t.Error("elided rewrite accepted")
 	}
 }
 
 func TestReplaceTextAppliesAllHunksOrNone(t *testing.T) {
 	w := workspace(t, map[string]string{"a.py": "x = 1\ny = 2\n"})
-	r := w.ReplaceText(ReplaceTextRequest{Path: "a.py", Hunks: []edit.Hunk{{Old: "x = 1", New: "x = 3"}, {Old: "nope", New: "z"}}})
+	r := w.ReplaceText(context.Background(), ReplaceTextRequest{Path: "a.py", Hunks: []edit.Hunk{{Old: "x = 1", New: "x = 3"}, {Old: "nope", New: "z"}}})
 	got, _ := os.ReadFile(filepath.Join(w.Root, "a.py"))
 	if r.OK || string(got) != "x = 1\ny = 2\n" {
 		t.Error(r, string(got))
 	}
-	r = w.ReplaceText(ReplaceTextRequest{Path: "a.py", Hunks: []edit.Hunk{{Old: "x = 1", New: "x = 3"}, {Old: "y = 2", New: "y = 4"}}})
+	r = w.ReplaceText(context.Background(), ReplaceTextRequest{Path: "a.py", Hunks: []edit.Hunk{{Old: "x = 1", New: "x = 3"}, {Old: "y = 2", New: "y = 4"}}})
 	got, _ = os.ReadFile(filepath.Join(w.Root, "a.py"))
 	if !r.OK || string(got) != "x = 3\ny = 4\n" {
 		t.Error(r, string(got))
