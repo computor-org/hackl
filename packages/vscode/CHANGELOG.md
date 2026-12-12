@@ -5,6 +5,7 @@
 - Hackl is now one program, `hackl`, written in Go with no dependency beyond its standard library. The CLI needs no Node.js, and the release carries a binary for Linux, macOS and Windows on x64 and arm64. The VS Code extension ships the binary for its platform.
 - The model calls tools natively when the server supports it, several at once, and Hackl runs the reads and searches of one answer in parallel. Servers without tool calls get the text protocol as before, and Hackl switches to it by itself when a server refuses tool definitions.
 - Editors besides VS Code: `hackl acp` speaks the Agent Client Protocol (Zed, Neovim plugins) and `hackl lsp` serves inline completion to any LSP client, Neovim 0.12 and later included.
+- The context window is the one the server reports, also for vLLM, oMLX and other servers that name it in their model list, and 131072 tokens when the server names none, instead of 32768. `hackl.maxContextTokens` now caps the server's window.
 - `hackl serve --open` replaces the desktop app, and the web UI is built into the binary.
 - Models download from Hugging Face without the Hugging Face CLI, and resume after an interruption.
 - On Windows, chains of commands are checked the way cmd.exe reads them, and `dir` and `type` run.

@@ -354,3 +354,16 @@ func TestDownloadResumesAndUnpackKeepsRelativeLinks(t *testing.T) {
 		t.Error("short labels")
 	}
 }
+
+func TestFromModelsPrefersLoadedWindow(t *testing.T) {
+	for body, want := range map[string]int{
+		`{"data":[{"id":"qwen","meta":{"n_ctx":196608,"n_ctx_train":1048576}}]}`: 196608,
+		`{"data":[{"id":"q","max_model_len":32000}]}`:                            32000,
+		`{"data":[{"id":"q","context_length":262144}]}`:                          262144,
+		`{"data":[{"id":"q"}]}`:                                                  0,
+	} {
+		if got := fromModels([]byte(body)); got != want {
+			t.Errorf("fromModels(%s) = %d, want %d", body, got, want)
+		}
+	}
+}

@@ -345,6 +345,9 @@ func fromModels(b []byte) int {
 	type entry struct {
 		NCtx      float64 `json:"n_ctx"`
 		NCtxTrain float64 `json:"n_ctx_train"`
+		MaxLen    float64 `json:"max_model_len"`
+		Context   float64 `json:"context_length"`
+		Window    float64 `json:"context_window"`
 		Meta      struct {
 			NCtx      float64 `json:"n_ctx"`
 			NCtxTrain float64 `json:"n_ctx_train"`
@@ -357,7 +360,7 @@ func fromModels(b []byte) int {
 	}
 	json.Unmarshal(b, &p)
 	for _, m := range append(p.Data, p.Models...) {
-		for _, v := range []float64{m.NCtx, m.NCtxTrain, m.Meta.NCtx, m.Meta.NCtxTrain, m.Meta.Context} {
+		for _, v := range []float64{m.NCtx, m.Meta.NCtx, m.MaxLen, m.Context, m.Window, m.Meta.Context, m.NCtxTrain, m.Meta.NCtxTrain} {
 			if v > 0 {
 				return int(v)
 			}

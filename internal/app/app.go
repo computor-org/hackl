@@ -43,6 +43,22 @@ type App struct {
 	MCP      *mcp.Manager
 }
 
+// DefaultContextTokens is the window when neither the server nor the user
+// names one: agent turns with file reads and test output need about this much.
+const DefaultContextTokens = 131072
+
+// ContextWindow is the server's window, capped by the user's setting, which
+// alone counts when the server reports none.
+func ContextWindow(setting, server int) int {
+	switch {
+	case server > 0 && (setting <= 0 || setting > server):
+		return server
+	case setting > 0:
+		return setting
+	}
+	return DefaultContextTokens
+}
+
 // Open resolves the target and connects everything.
 func Open(ctx context.Context, o Options) (*App, error) {
 	s := o.Settings
@@ -50,7 +66,7 @@ func Open(ctx context.Context, o Options) (*App, error) {
 	var endpoint, model string
 	native := s.ToolCalls != "text"
 	remote := false
-	contextTokens := s.ContextTokens
+	contextTokens := ContextWindow(s.ContextTokens, 0)
 	var vision *bool
 	if o.Codex {
 		model = s.CodexModel
@@ -79,10 +95,7 @@ func Open(ctx context.Context, o Options) (*App, error) {
 		}
 		backend = chat.New(cfg)
 		remote = engine.NonLocal(endpoint)
-		// A live server context is authoritative; the setting is the fallback.
-		if n := engine.ContextTokens(ctx, endpoint, model); n > 0 {
-			contextTokens = n
-		}
+		contextTokens = ContextWindow(s.ContextTokens, engine.ContextTokens(ctx, endpoint, model))
 		vision = chat.DetectVision(ctx, endpoint, model)
 	}
 	sb := sandbox.FromEnv(sandbox.Parse(s.Sandbox, sandbox.Default))

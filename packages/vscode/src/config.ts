@@ -11,7 +11,7 @@ export function multiLineSetting(value: unknown): "auto" | "always" | "off" {
 const DEFAULTS = {
   maxToolFileChars: 12000,
   maxToolCalls: 128,
-  maxContextTokens: 32768,
+  maxContextTokens: 131072,
   enableThinking: false,
   reasoningBudget: 4096,
   debug: false,

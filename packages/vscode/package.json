@@ -391,10 +391,10 @@
           },
           "hackl.maxContextTokens": {
             "type": "number",
-            "default": 32768,
+            "default": 131072,
             "minimum": 1024,
             "order": 30,
-            "description": "Fallback context window used when the configured server does not report one. A live server-reported context always wins. Hackl compacts below that effective limit."
+            "description": "Upper limit for the context window. Hackl uses the size the server reports, at most this value once you set it, and 131072 tokens when the server reports none. Hackl compacts below that limit."
           },
           "hackl.enableThinking": {
             "type": "boolean",

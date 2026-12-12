@@ -19,13 +19,14 @@ type Settings struct {
 	Model              string `json:"model"`
 	MaxToolFileChars   int    `json:"maxToolFileChars"`
 	MaxToolCalls       int    `json:"maxToolCalls"`
-	ContextTokens      int    `json:"maxContextTokens"`
-	EnableThinking     bool   `json:"enableThinking"`
-	ReasoningBudget    int    `json:"reasoningBudget"`
-	Debug              bool   `json:"debug"`
-	PersistSessions    bool   `json:"persistSessions"`
-	CodexCommand       string `json:"codexCommand"`
-	CodexModel         string `json:"codexModel"`
+	// ContextTokens is the user's cap on the context window, 0 when unset.
+	ContextTokens   int    `json:"maxContextTokens"`
+	EnableThinking  bool   `json:"enableThinking"`
+	ReasoningBudget int    `json:"reasoningBudget"`
+	Debug           bool   `json:"debug"`
+	PersistSessions bool   `json:"persistSessions"`
+	CodexCommand    string `json:"codexCommand"`
+	CodexModel      string `json:"codexModel"`
 	// ToolCalls is "native", "text" or "auto" (native, falling back to text).
 	ToolCalls    string         `json:"toolCalls"`
 	MCP          map[string]any `json:"-"`
@@ -35,7 +36,7 @@ type Settings struct {
 
 // Defaults are the built-in settings.
 func Defaults() Settings {
-	return Settings{MaxToolFileChars: 12000, MaxToolCalls: 128, ContextTokens: 32768, ReasoningBudget: 4096,
+	return Settings{MaxToolFileChars: 12000, MaxToolCalls: 128, ReasoningBudget: 4096,
 		PersistSessions: true, CodexCommand: "codex", ToolCalls: "auto", MCP: map[string]any{}}
 }
 
