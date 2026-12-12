@@ -90,7 +90,7 @@ func (s *Session) Turn(ctx context.Context, in TurnInput, emit func(Event)) (Ans
 	if s.Settings.Remote {
 		if p := config.PrivatePathFor(s.Root, s.Settings.PrivatePaths); p != "" {
 			msg := config.PrivateWorkspaceRefusal(s.Root, p)
-			emit(Event{Type: EvError, Text: msg})
+			emit(Event{Type: EvError, Message: msg})
 			return Answer{Content: msg}, nil
 		}
 	}
@@ -254,7 +254,7 @@ func (s *Session) Turn(ctx context.Context, in TurnInput, emit func(Event)) (Ans
 	a, err := loop.Turn(ctx, msgs)
 	if err != nil {
 		if ctx.Err() == nil {
-			emit(Event{Type: EvError, Text: err.Error()})
+			emit(Event{Type: EvError, Message: err.Error()})
 		}
 		return a, err
 	}

@@ -6,8 +6,10 @@ package agent
 // protocol forwards it as it is.
 type Event struct {
 	Type string `json:"type"`
-	// phase, error
+	// phase, delta
 	Text string `json:"text,omitempty"`
+	// error
+	Message string `json:"message,omitempty"`
 	// delta: "answer" or "reasoning"
 	Channel string `json:"channel,omitempty"`
 	// tool_call, tool_result

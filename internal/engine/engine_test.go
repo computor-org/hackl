@@ -179,7 +179,9 @@ func TestFailedLaunchCleansUpStateAndTheSocket(t *testing.T) {
 	}
 }
 
-func filepathSession() string { return filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "hackl", "engine.sock") }
+func filepathSession() string {
+	return filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "hackl", "engine.sock")
+}
 
 func TestNvidiaSMIAndCUDADriver(t *testing.T) {
 	vram, name, n := ParseNvidiaSMI("NVIDIA GeForce RTX 5060 Ti, 16311\nNVIDIA GeForce RTX 5060 Ti, 16311\n")
