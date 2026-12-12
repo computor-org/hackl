@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.2 pre-release
+
+- Agent commands run in a sandbox by default: bubblewrap on Linux and WSL2, Seatbelt on macOS, or a wrapper such as WSL2 or an Incus container (`hackl.sandbox.*`). Writes stay in the workspace and temp folders, and the network can be switched off.
+- A command can be allowed once, for the session or always, by its prefix such as `git push`. `rm`, `sudo` and `curl` can be approved too, with a warning. Read-only commands and, in the sandbox, build and test commands run without asking.
+- Folders in `hackl.privatePaths` are never sent to a remote backend.
+- `AGENTS.md` or `CLAUDE.md` in the workspace root guides the agent.
+- The CLI saves its conversations: `hackl --continue` and `hackl --resume`.
+- One `replace_text` call can change several places in a file, as one undo step.
+- NVIDIA machines, WSL2 included, get the CUDA build of llama.cpp. LM Studio's loaded chat model is picked instead of an embedding model.
+- The agent no longer invents command output in later turns, and tool calls in other agents' formats work instead of showing up as raw text.
+- The Codex backend shows Codex's own error message.
+
 ## 0.7.1 pre-release
 
 - MoE models such as Qwen3 Coder 30B-A3B keep their experts on the GPU when they fit the VRAM, and the VRAM of several GPUs is added up. On two RTX 5060 Ti the 30B decodes at 124 instead of 3.5 tok/s.
