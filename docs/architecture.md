@@ -259,6 +259,13 @@ Qwen, CodeGemma, and CodeLlama marker dialects and never mutates files. None of
 these routes applies the chat template, so FIM never enters a reasoning phase
 even on a thinking model.
 
+The prompt window starts at a multiple of 32 lines, so its head stays
+byte-identical while the cursor moves and llama.cpp reuses the cached prompt.
+Snippets of other files (`input_extra`, the best 40-line window by identifier
+Jaccard similarity, as Copilot's neighbor snippets) change only when the active
+editor changes or a file is saved, for the same reason. Answers stream, and
+the request stops as soon as the shown block is final.
+
 ## UI Direction
 
 The default chat UI is a Hackl-owned `WebviewView` contributed to a Hackl view

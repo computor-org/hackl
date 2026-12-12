@@ -3,14 +3,15 @@ import { AutocompleteConfig, readHacklConfig } from "./config";
 import { resolveAutocompleteTarget } from "./autocompleteTarget";
 import { FimDetectionResult, FimSupport, detectFim } from "./fimDetect";
 import { requestFim } from "./fimClient";
+import { completionMode, fimWindow, multiLineSetting, shapeCompletion, shapeIsFinal, stopsAtNewline, type CompletionMode } from "./fimPolicy";
+import { CompletionCache, cacheContext } from "./fimCache";
+import { NeighborContext } from "./fimContext";
 import { shortModelLabel } from "@hackl/core";
 import { ensureEngineReady } from "./enginePanel";
 
 const STATUS_PRIORITY = 50;
 const COMMAND_TOGGLE = "hackl.toggleAutocomplete";
 const COMMAND_STATUS_CLICK = "hackl.autocompleteStatusClick";
-const PREFIX_LINE_WINDOW = 120;
-const SUFFIX_LINE_WINDOW = 80;
 
 type ReadyRuntime = {
   kind: "ready";
@@ -50,6 +51,11 @@ class AutocompleteController {
   private endpointDead = false;
   private pendingTimer: ReturnType<typeof setTimeout> | undefined;
   private inflight: AbortController | undefined;
+  private readonly suggestions = new CompletionCache();
+  private neighbors: NeighborContext | undefined;
+  // Whether the model has ended a FIM answer by itself. Chat models with FIM
+  // tokens (Qwen4) never do, so their blocks must end by structure early.
+  private modelEnds = false;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -76,6 +82,7 @@ class AutocompleteController {
         }
       }),
       vscode.languages.registerInlineCompletionItemProvider({ pattern: "**" }, this.provider()),
+      this.neighbors = new NeighborContext(() => readHacklConfig().autocomplete.contextFiles),
     );
     // Keep activation lightweight; the first completion request resolves the
     // target and starts the managed engine when no external endpoint is set.
@@ -124,7 +131,7 @@ class AutocompleteController {
     token: vscode.CancellationToken,
   ): Promise<vscode.InlineCompletionItem[] | undefined> {
     const cfg = readHacklConfig();
-    if (!cfg.autocomplete.enabled || !shouldProvideForDocument(document)) return undefined;
+    if (!cfg.autocomplete.enabled || !shouldProvideForDocument(document, cfg.autocomplete.disabledLanguages)) return undefined;
 
     const runtime = await this.resolveRuntime();
     this.updateStatus(runtime);
@@ -151,12 +158,22 @@ class AutocompleteController {
     controller: AbortController,
   ): Promise<vscode.InlineCompletionItem[] | undefined> {
     const request = requestSnapshot(document, position);
+    const window = fimWindow((line) => document.lineAt(line).text, document.lineCount, position.line, position.character);
+    const line = document.lineAt(position.line).text;
+    const linePrefix = line.slice(0, position.character);
+    const mode = completionMode(linePrefix, line.slice(position.character), multiLineSetting(cfg.multiLine));
+    if (mode === "skip" || (!window.prefix.trim() && !window.suffix.trim())) return undefined;
+    const context = cacheContext(window.prefix, window.suffix);
+    const cached = this.suggestions.lookup(context, linePrefix);
+    if (cached) return [inlineItem(cached, request.position)];
     await wait(cfg.debounceMs, controller.signal, (timer) => {
       this.pendingTimer = timer;
     });
     if (controller.signal.aborted) return undefined;
-
-    const outcome = await fetchCompletion(document, request.position, cfg, runtime, controller.signal);
+    const extra = runtime.detection.dialect === "openai-completions" ? [] : this.neighbors?.for(document) ?? [];
+    const previousLine = lastNonEmptyLine(window.prefix.slice(0, window.prefix.length - linePrefix.length));
+    const outcome = await fetchCompletion({ window, linePrefix, previousLine, mode, extra, patience: this.modelEnds ? 16 : 2 }, cfg, runtime, controller.signal);
+    if (outcome.ended && mode === "multi") this.modelEnds = true;
     if (outcome.failed && !controller.signal.aborted) {
       this.endpointDead = true;
       this.showEndpointFailure();
@@ -164,9 +181,10 @@ class AutocompleteController {
       this.endpointDead = false;
       this.updateStatus(runtime);
     }
-    if (!outcome.text || isStaleRequest(document, request)) return undefined;
-
-    return [new vscode.InlineCompletionItem(outcome.text, new vscode.Range(request.position, request.position))];
+    if (!outcome.text) return undefined;
+    this.suggestions.remember(context, linePrefix, outcome.text);
+    if (isStaleRequest(document, request)) return undefined;
+    return [inlineItem(outcome.text, request.position)];
   }
 
   private async resolveRuntime(): Promise<AutocompleteRuntime | undefined> {
@@ -232,6 +250,8 @@ class AutocompleteController {
   }
 
   private invalidate(): void {
+    this.suggestions.clear();
+    this.modelEnds = false;
     this.resolved = undefined;
     this.resolving = undefined;
     this.abortPendingRequest();
@@ -289,8 +309,12 @@ function isSupportedRuntime(runtime?: AutocompleteRuntime): runtime is Supported
   return Boolean(runtime && runtime.kind === "ready" && runtime.detection.supported);
 }
 
-function shouldProvideForDocument(document: vscode.TextDocument): boolean {
-  return document.uri.scheme === "file" || document.uri.scheme === "untitled";
+function shouldProvideForDocument(document: vscode.TextDocument, disabledLanguages: string[]): boolean {
+  return (document.uri.scheme === "file" || document.uri.scheme === "untitled") && !disabledLanguages.includes(document.languageId);
+}
+
+function inlineItem(text: string, position: vscode.Position): vscode.InlineCompletionItem {
+  return new vscode.InlineCompletionItem(text, new vscode.Range(position, position));
 }
 
 function requestSnapshot(document: vscode.TextDocument, position: vscode.Position): CompletionRequest {
@@ -304,18 +328,21 @@ function requestSnapshot(document: vscode.TextDocument, position: vscode.Positio
 interface CompletionOutcome {
   text?: string;
   failed: boolean;
+  ended?: boolean;
 }
 
-async function fetchCompletion(
-  document: vscode.TextDocument,
-  position: vscode.Position,
-  cfg: AutocompleteConfig,
-  runtime: SupportedRuntime,
-  signal: AbortSignal,
-): Promise<CompletionOutcome> {
-  const { prefix, suffix } = sliceAroundCursor(document, position);
-  if (!prefix.trim() && !suffix.trim()) return { failed: false };
+interface FimTurn {
+  window: { prefix: string; suffix: string };
+  linePrefix: string;
+  previousLine: string;
+  mode: Exclude<CompletionMode, "skip">;
+  extra: { filename: string; text: string }[];
+  patience: number;
+}
 
+async function fetchCompletion(turn: FimTurn, cfg: AutocompleteConfig, runtime: SupportedRuntime, signal: AbortSignal): Promise<CompletionOutcome> {
+  const shape = { linePrefix: turn.linePrefix, previousLine: turn.previousLine, suffix: turn.window.suffix, mode: turn.mode };
+  let ended = false;
   const completion = await requestFim(
     {
       root: runtime.root,
@@ -326,29 +353,26 @@ async function fetchCompletion(
       maxPredictMs: cfg.maxPredictMs,
     },
     {
-      prefix,
-      suffix,
+      prefix: turn.window.prefix,
+      suffix: turn.window.suffix,
       maxTokens: cfg.maxTokens,
-      multiLine: cfg.multiLine,
+      stopAtNewline: stopsAtNewline(turn.mode, turn.linePrefix),
+      extra: turn.extra.map(({ filename, text }) => ({ filename, text })),
+      isFinal: (text) => shapeIsFinal(text, shape, turn.patience),
+      onEnd: (value) => { ended = value; },
       signal,
     },
   );
   if (signal.aborted) return { failed: false };
   if (completion === undefined) return { failed: true };
-  if (!completion.trim()) return { failed: false };
-  return { text: completion, failed: false };
+  const text = shapeCompletion(completion, shape, ended);
+  return text.trim() ? { text, failed: false, ended } : { failed: false, ended };
 }
 
-function sliceAroundCursor(document: vscode.TextDocument, position: vscode.Position): { prefix: string; suffix: string } {
-  const prefixStartLine = Math.max(0, position.line - PREFIX_LINE_WINDOW);
-  const suffixEndLine = Math.min(document.lineCount - 1, position.line + SUFFIX_LINE_WINDOW);
-  const prefixStart = new vscode.Position(prefixStartLine, 0);
-  const suffixEnd = document.lineAt(suffixEndLine).range.end;
-
-  return {
-    prefix: document.getText(new vscode.Range(prefixStart, position)),
-    suffix: document.getText(new vscode.Range(position, suffixEnd)),
-  };
+function lastNonEmptyLine(text: string): string {
+  const lines = text.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) if (lines[i].trim()) return lines[i];
+  return "";
 }
 
 function isStaleRequest(document: vscode.TextDocument, request: CompletionRequest): boolean {

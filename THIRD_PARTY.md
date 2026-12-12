@@ -14,7 +14,10 @@ Hackl is not a fork of `ggml-org/llama.vscode`.
 
 The initial design was informed by public inspection of `ggml-org/llama.vscode`
 (MIT), especially its VS Code local-LLM extension surface, `/infill` support,
-and OpenAI-compatible endpoint handling. No source code has been copied from
+and OpenAI-compatible endpoint handling. The autocomplete rules (blocks after
+an opener, a stable prompt head, typing through a shown suggestion, snippets of
+similar files) follow practice also seen in Continue, Tabby, twinny and the
+public analysis of GitHub Copilot. No source code has been copied from
 `llama.vscode`. If a future commit copies or closely adapts code, record the
 copied files, the upstream commit, the copyright notice, and the MIT license
 text here and in the copied file's header.

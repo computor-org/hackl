@@ -122,8 +122,12 @@ export interface AutocompleteConfig {
   model: string;
   maxTokens: number;
   debounceMs: number;
-  multiLine: boolean;
+  // "auto": blocks after a block opener or on an empty line, else one line.
+  multiLine: "auto" | "always" | "off";
   maxPredictMs: number;
+  // Snippets from this many other recently used files of the same language.
+  contextFiles: number;
+  disabledLanguages: string[];
 }
 
 export interface HacklConfig {
