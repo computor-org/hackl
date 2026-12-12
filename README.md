@@ -132,6 +132,16 @@ turn changed and removes the files it created. Your own repository, index and
 history are never touched, files your `.gitignore` excludes are not recorded,
 and edits you made after that turn are rolled back with it.
 
+### Images and PDFs
+
+With a multimodal model (Qwen4 with its projector) Hackl sends images to the
+model: `@shot.png` in a CLI prompt, pasted or dropped into the VS Code chat or
+attached in the web UI, and image files the agent opens with `read_file`.
+Hackl asks the server whether the model takes images and tells a text-only
+model that it cannot. `read_file` on a PDF returns its text through poppler's
+`pdftotext`, twenty pages at a time, when that is installed; otherwise the
+model uses a PDF tool from an MCP server.
+
 ### Instructions, skills and MCP servers
 
 Hackl follows your own instruction file in every project: the first of

@@ -1,3 +1,4 @@
+import { readMediaFile } from "./media";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
@@ -45,6 +46,8 @@ async function nodeReadFile(root: string, request: ReadFileRequest, maxFileChars
     if ((await fsp.stat(filePath)).isDirectory()) {
       return await nodeListDirectory(filePath, maxFileChars);
     }
+    const media = await readMediaFile(filePath, request.path, { start: request.start_line, end: request.end_line }, maxFileChars);
+    if (media) return media;
     const guard = await validateTextFile(filePath);
     if (!guard.ok) return guard;
     const text = await fsp.readFile(filePath, "utf8");

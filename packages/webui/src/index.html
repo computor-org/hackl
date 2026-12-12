@@ -34,9 +34,11 @@
     <main id="thread"></main>
     <div id="empty" class="muted">Ask Hackl about this workspace, or give it a task.</div>
     <form id="composer">
+      <div id="images" hidden></div>
       <textarea id="prompt" rows="1" placeholder="Message Hackl" autocomplete="off"></textarea>
       <div id="composer-row">
         <select id="mode" aria-label="Mode"></select>
+        <label id="attach" title="Attach images">Image<input id="attach-input" type="file" accept="image/*" multiple hidden></label>
         <span class="spacer"></span>
         <button id="cancel" type="button" hidden>Stop</button>
         <button id="send" type="submit">Send</button>

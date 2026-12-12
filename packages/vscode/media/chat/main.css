@@ -970,3 +970,24 @@ button:disabled {
   overflow-y: hidden;
   padding: 2px 0;
 }
+
+.image-strip {
+  display: flex;
+  gap: 4px;
+  padding: 4px 0;
+  flex-wrap: wrap;
+}
+
+.image-chip {
+  padding: 0;
+  border: 1px solid var(--vscode-input-border, transparent);
+  background: none;
+  cursor: pointer;
+}
+
+.image-chip img {
+  display: block;
+  height: 40px;
+  max-width: 80px;
+  object-fit: cover;
+}

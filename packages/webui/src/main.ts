@@ -17,6 +17,8 @@ const el = {
   thread: must("thread"),
   empty: must("empty"),
   composer: must("composer") as HTMLFormElement,
+  images: must("images"),
+  attachInput: must("attach-input") as HTMLInputElement,
   prompt: must("prompt") as HTMLTextAreaElement,
   mode: must("mode") as HTMLSelectElement,
   send: must("send") as HTMLButtonElement,
@@ -301,14 +303,73 @@ el.prompt.addEventListener("keydown", (event) => {
   }
 });
 
+// Images attached, pasted or dropped go with the next prompt.
+const MAX_IMAGES = 4;
+// Four of these, base64-encoded, stay under the server's 16 MB message limit.
+const MAX_IMAGE_BYTES = 3_000_000;
+let pendingImages: string[] = [];
+
+function addImageFiles(files: Iterable<File>): void {
+  for (const file of files) {
+    if (!file.type.startsWith("image/") || file.size > MAX_IMAGE_BYTES || pendingImages.length >= MAX_IMAGES) continue;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== "string" || pendingImages.length >= MAX_IMAGES) return;
+      pendingImages.push(reader.result);
+      renderImages();
+    };
+    reader.readAsDataURL(file);
+  }
+}
+
+function renderImages(): void {
+  el.images.replaceChildren(...pendingImages.map((url, index) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "image-chip";
+    chip.title = "Remove image";
+    const thumb = document.createElement("img");
+    thumb.src = url;
+    thumb.alt = "attached image";
+    chip.append(thumb);
+    chip.addEventListener("click", () => {
+      pendingImages.splice(index, 1);
+      renderImages();
+    });
+    return chip;
+  }));
+  el.images.hidden = pendingImages.length === 0;
+}
+
+el.attachInput.addEventListener("change", () => {
+  addImageFiles(el.attachInput.files ?? []);
+  el.attachInput.value = "";
+});
+el.prompt.addEventListener("paste", (event) => {
+  const files = [...(event.clipboardData?.files ?? [])].filter((file) => file.type.startsWith("image/"));
+  if (!files.length) return;
+  event.preventDefault();
+  addImageFiles(files);
+});
+el.composer.addEventListener("dragover", (event) => event.preventDefault());
+el.composer.addEventListener("drop", (event) => {
+  const files = [...(event.dataTransfer?.files ?? [])].filter((file) => file.type.startsWith("image/"));
+  if (!files.length) return;
+  event.preventDefault();
+  addImageFiles(files);
+});
+
 el.composer.addEventListener("submit", (event) => {
   event.preventDefault();
-  const text = el.prompt.value.trim();
+  const images = pendingImages;
+  const text = el.prompt.value.trim() || (images.length ? "Describe the attached image." : "");
   if (!text || running) return;
   const mode = el.mode.value as PromptMode;
-  appendUser(text);
+  appendUser(images.length ? `${text}\n[${images.length} image${images.length === 1 ? "" : "s"}]` : text);
   startAssistant();
-  send({ type: "prompt", prompt: text, mode });
+  send({ type: "prompt", prompt: text, mode, ...(images.length ? { images } : {}) });
+  pendingImages = [];
+  renderImages();
   setRunning(true);
   el.prompt.value = "";
   el.prompt.style.height = "auto";

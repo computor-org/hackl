@@ -58,3 +58,21 @@ test("Streamable HTTP MCP server: session id, SSE answers, JSON answers and head
     ["DELETE", "s1"],
   ]);
 });
+
+test("a server's timeout in milliseconds bounds its tool calls", async () => {
+  const mcp = createMcpManager();
+  await mcp.connectAll({ fake: { type: "local", timeout: 100, command: [process.execPath, path.join(__dirname, "fixtures", "mcp-stdio-server.cjs")] } });
+  const result = await mcp.callTool("mcp__fake__echo", { text: "slow" });
+  assert.equal(result.ok, false);
+  assert.match(result.content, /timed out after 0\.1 s/);
+  await mcp.close();
+});
+
+test("a stdio server's log on stderr stays out of Hackl's own output", () => {
+  const { spawnSync } = require("node:child_process");
+  const script = `const { createMcpManager } = require(${JSON.stringify(path.join(__dirname, "..", "dist", "mcp", "manager.js"))});
+    (async () => { const m = createMcpManager(); await m.connectAll({ f: { type: "local", command: [process.execPath, ${JSON.stringify(path.join(__dirname, "fixtures", "mcp-stdio-server.cjs"))}] } }); await m.close(); })();`;
+  const run = spawnSync(process.execPath, ["-e", script], { encoding: "utf8", timeout: 20000 });
+  assert.equal(run.status, 0);
+  assert.doesNotMatch(run.stderr, /server log on stderr/);
+});

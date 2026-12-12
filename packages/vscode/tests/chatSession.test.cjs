@@ -251,3 +251,12 @@ test("ChatSession resolves inline approval responses", async () => {
   assert.deepEqual(posted.map((message) => message.type), ["status", "approvalRequested", "answer"]);
   assert.equal(posted.at(-1).text, "approved");
 });
+
+test("only image data URLs from the webview reach the model, at most four", () => {
+  const { promptImages } = require("../dist/chatSession.js");
+  const png = "data:image/png;base64,AAAA";
+  assert.deepEqual(promptImages([png, "javascript:alert(1)", 7, "data:text/html;base64,PGI+"]), [png]);
+  assert.equal(promptImages([png, png, png, png, png]).length, 4);
+  assert.equal(promptImages("nope"), undefined);
+  assert.equal(promptImages([]), undefined);
+});

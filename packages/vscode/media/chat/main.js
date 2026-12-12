@@ -62,23 +62,85 @@
   syncModeSelection();
   focusPrompt();
 
+  // Images pasted or dropped into the composer go with the next prompt to a
+  // multimodal model.
+  const MAX_IMAGES = 4;
+  const MAX_IMAGE_BYTES = 8000000;
+  let pendingImages = [];
+  const imageStrip = document.createElement("div");
+  imageStrip.className = "image-strip";
+  imageStrip.hidden = true;
+  form.insertBefore(imageStrip, form.firstChild);
+
+  function addImageFiles(files) {
+    for (const file of files) {
+      if (!file.type.startsWith("image/") || file.size > MAX_IMAGE_BYTES || pendingImages.length >= MAX_IMAGES) continue;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result !== "string" || pendingImages.length >= MAX_IMAGES) return;
+        pendingImages.push({ name: file.name || "pasted image", url: reader.result });
+        renderImageStrip();
+      };
+      reader.readAsDataURL(file);
+    }
+  }
+
+  function renderImageStrip() {
+    imageStrip.replaceChildren(...pendingImages.map((image, index) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "image-chip";
+      chip.title = "Remove " + image.name;
+      const thumb = document.createElement("img");
+      thumb.src = image.url;
+      thumb.alt = image.name;
+      chip.append(thumb);
+      chip.addEventListener("click", () => {
+        pendingImages.splice(index, 1);
+        renderImageStrip();
+      });
+      return chip;
+    }));
+    imageStrip.hidden = pendingImages.length === 0;
+    updateSendState();
+  }
+
+  prompt.addEventListener("paste", (event) => {
+    const files = [...(event.clipboardData?.files ?? [])].filter((file) => file.type.startsWith("image/"));
+    if (!files.length) return;
+    event.preventDefault();
+    addImageFiles(files);
+  });
+  form.addEventListener("dragover", (event) => {
+    if ([...(event.dataTransfer?.items ?? [])].some((item) => item.type.startsWith("image/"))) event.preventDefault();
+  });
+  form.addEventListener("drop", (event) => {
+    const files = [...(event.dataTransfer?.files ?? [])].filter((file) => file.type.startsWith("image/"));
+    if (!files.length) return;
+    event.preventDefault();
+    addImageFiles(files);
+  });
+
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const text = prompt.value.trim();
-    const promptText = text || (annotationContextAvailable ? annotationContextPrompt : "");
+    const images = pendingImages.map((image) => image.url);
+    const promptText = text || (images.length ? "Describe the attached image." : "") || (annotationContextAvailable ? annotationContextPrompt : "");
     if (!promptText) return;
-    const entry = appendUser(promptText);
+    const entry = appendUser(images.length ? promptText + "\n[" + images.length + " image" + (images.length === 1 ? "" : "s") + "]" : promptText);
     prompt.value = "";
+    pendingImages = [];
+    renderImageStrip();
     autoResize();
     focusPrompt();
     if (isBusy) {
-      const item = { text: promptText, mode: selectedMode, entry };
+      const item = { text: promptText, mode: selectedMode, entry, images };
       pendingQueue.push(item);
       markQueued(entry, true, () => removeQueuedItem(item));
       updateSendState();
       return;
     }
-    sendPrompt(promptText, selectedMode);
+    sendPrompt(promptText, selectedMode, images);
   });
 
   send.addEventListener("click", (event) => {
@@ -352,12 +414,13 @@
     }
   });
 
-  function sendPrompt(text, mode) {
+  function sendPrompt(text, mode, images) {
     setBusy(true);
     vscode.postMessage({
       type: "prompt",
       prompt: text,
       mode: normalizeMode(mode),
+      ...(images && images.length ? { images } : {}),
     });
   }
 
@@ -502,7 +565,7 @@
       return;
     }
     markQueued(next.entry, false);
-    sendPrompt(next.text, next.mode);
+    sendPrompt(next.text, next.mode, next.images);
   }
 
   function markQueued(entry, queued, onRemove) {
@@ -613,7 +676,7 @@
     send.title = "Send (Enter)";
     send.setAttribute("aria-label", "Send");
     const hasText = prompt.value.trim().length > 0;
-    send.disabled = !(hasText || annotationContextAvailable);
+    send.disabled = !(hasText || annotationContextAvailable || pendingImages.length > 0);
   }
 
   function setSendIcon(name) {

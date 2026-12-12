@@ -12,6 +12,7 @@ import {
   editSummary,
   locateEdit,
   overwriteRefusal,
+  readMediaFile,
   textEditsOf,
   fileExistsMessage,
 } from "@hackl/core";
@@ -97,6 +98,8 @@ async function vscodeReadFile(
     if ((await fsp.stat(uri.fsPath)).isDirectory()) {
       return await listVsCodeDirectory(uri.fsPath, maxFileChars);
     }
+    const media = await readMediaFile(uri.fsPath, request.path, { start: request.start_line, end: request.end_line }, maxFileChars);
+    if (media) return media;
     const guard = await validateVsCodeTextFile(uri.fsPath);
     if (!guard.ok) return guard;
     const document = await vscode.workspace.openTextDocument(uri);

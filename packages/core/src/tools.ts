@@ -63,6 +63,8 @@ export interface RunCommandRequest {
 export interface ToolResult {
   ok: boolean;
   content: string;
+  // Images for the model to look at (data URLs), sent with the result.
+  images?: string[];
 }
 
 export const ASK_TOOL_INSTRUCTIONS = [

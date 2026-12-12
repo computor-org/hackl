@@ -22,7 +22,7 @@ import {
   resolveChatTarget,
 } from "@hackl/core";
 import { shortModelLabel } from "@hackl/core";
-import { PromptMode, createMcpManager, loadMcpServers, normalizeApproval, runHacklPrompt } from "@hackl/core";
+import { PromptMode, createMcpManager, detectVision, loadMcpServers, normalizeApproval, runHacklPrompt } from "@hackl/core";
 import type { McpManager, HacklConfig as CoreHacklConfig, SessionEvent } from "@hackl/core";
 import { createVsCodeWorkspaceHost } from "./workspaceTools";
 import { createDebugLog, disposeDebugLog } from "./debugLog";
@@ -56,6 +56,18 @@ let sessionFinishedEmitter: vscode.EventEmitter<HacklSessionRecord> | undefined;
 let extensionContext: vscode.ExtensionContext | undefined;
 let activationDebug: ReturnType<typeof createDebugLog> | undefined;
 const detectedContextCache = new Map<string, number | undefined>();
+const visionCache = new Map<string, Promise<boolean | undefined>>();
+
+// Once per server and model, so a turn costs no extra requests.
+function cachedVision(endpoint: string, model: string): Promise<boolean | undefined> {
+  const key = `${endpoint}\u0000${model}`;
+  let known = visionCache.get(key);
+  if (!known) {
+    known = detectVision(endpoint, model);
+    visionCache.set(key, known);
+  }
+  return known;
+}
 let connectionConfigurationWriteDepth = 0;
 
 // MCP servers are spawned once and reused across turns; reconnected only when
@@ -298,6 +310,7 @@ function connectionCommands(context: vscode.ExtensionContext, chatViewProvider: 
     }),
     vscode.commands.registerCommand("hackl.refreshEndpoint", async () => {
       detectedContextCache.clear();
+      visionCache.clear();
       clearCodexDetectionCache();
       const probe = await runProbe();
       await reportProbe(probe);
@@ -704,6 +717,7 @@ async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
       sandbox: cfg.sandbox,
       remoteBackend: useCodex || requiresNonLocalEndpointApproval(target.endpoint),
       privatePaths: cfg.privatePaths,
+      vision: useCodex ? undefined : await cachedVision(target.endpoint, target.model),
     },
     mcp,
     requestApproval,
@@ -717,6 +731,7 @@ async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
     createAnnotations,
     maxToolCalls: cfg.maxToolCalls,
     signal,
+    images: options.images,
   }, (event) => forwardSessionEvent(event, progress));
   debug?.("prompt.answer", answer);
 

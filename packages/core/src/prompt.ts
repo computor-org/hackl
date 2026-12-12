@@ -67,6 +67,8 @@ export interface BuildOptions {
   toolCatalog?: string;
   // Facts about the machine and the sandbox, stable within a session.
   environment?: string;
+  // Images the user attached to this prompt (data URLs).
+  images?: string[];
 }
 
 export function buildHacklMessages(
@@ -81,7 +83,7 @@ export function buildHacklMessages(
   return [
     { role: "system", content: system },
     ...trimHistory(history),
-    { role: "user", content: userBody },
+    { role: "user", content: userBody, ...(options.images?.length ? { images: options.images } : {}) },
   ];
 }
 

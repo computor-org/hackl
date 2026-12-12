@@ -22,6 +22,8 @@ export function isAllowedWebviewCommand(command: string): boolean {
 export interface ChatIncomingMessage {
   type: string;
   prompt?: string;
+  // Data URLs of images pasted into the composer.
+  images?: unknown;
   mode?: PromptMode;
   approvalId?: string;
   approved?: boolean;
@@ -35,6 +37,14 @@ export interface ChatIncomingMessage {
 
 export interface HacklRequestOptions {
   createAnnotations?: boolean;
+  images?: string[];
+}
+
+// Only image data URLs from the webview, at most four.
+export function promptImages(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const images = value.filter((item): item is string => typeof item === "string" && /^data:image\/(?:png|jpeg|gif|webp|bmp);base64,/.test(item)).slice(0, 4);
+  return images.length ? images : undefined;
 }
 
 export const DEFAULT_ANNOTATION_PROMPT = "Review the attached context and produce Hackl annotations.";
@@ -225,7 +235,7 @@ export class ChatSession {
       await this.handlePrompt(
         message.prompt,
         normalizeMode(message.mode),
-        { createAnnotations: Boolean(message.createAnnotations) },
+        { createAnnotations: Boolean(message.createAnnotations), images: promptImages(message.images) },
         post,
       );
     }

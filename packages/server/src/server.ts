@@ -208,7 +208,7 @@ function handleConnection(ws: WebSocketConnection, ctx: ConnectionContext): void
     });
   };
 
-  const runPrompt = async (prompt: string, mode: PromptMode): Promise<void> => {
+  const runPrompt = async (prompt: string, mode: PromptMode, images?: string[]): Promise<void> => {
     if (controller) {
       send({ type: "error", message: "A turn is already running. Cancel it before sending another prompt." });
       return;
@@ -240,7 +240,7 @@ function handleConnection(ws: WebSocketConnection, ctx: ConnectionContext): void
     try {
       const answer = await runHacklPrompt(
         deps,
-        { prompt, contextText: "", mode, history: previousHistory, signal },
+        { prompt, contextText: "", mode, history: previousHistory, signal, images },
         (event) => {
           if (!signal.aborted) send(event);
         },
@@ -292,7 +292,7 @@ function handleConnection(ws: WebSocketConnection, ctx: ConnectionContext): void
       case "prompt": {
         const prompt = (message.prompt ?? "").trim();
         if (!prompt) return;
-        void runPrompt(prompt, normalizeMode(message.mode));
+        void runPrompt(prompt, normalizeMode(message.mode), promptImages(message.images));
         return;
       }
       case "engine":
@@ -320,4 +320,11 @@ function handleConnection(ws: WebSocketConnection, ctx: ConnectionContext): void
 
 function normalizeMode(mode: PromptMode | undefined): PromptMode {
   return mode !== undefined && (ALL_MODES as string[]).includes(mode) ? mode : "ask";
+}
+
+// Only image data URLs from the browser, at most four.
+function promptImages(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const images = value.filter((item): item is string => typeof item === "string" && /^data:image\/(?:png|jpeg|gif|webp|bmp);base64,/.test(item)).slice(0, 4);
+  return images.length ? images : undefined;
 }

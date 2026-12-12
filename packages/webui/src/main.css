@@ -185,3 +185,30 @@ pre {
   overflow-x: auto;
   white-space: pre;
 }
+
+#images {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding-bottom: 4px;
+}
+
+.image-chip {
+  padding: 0;
+  border: 1px solid currentColor;
+  background: none;
+  cursor: pointer;
+}
+
+.image-chip img {
+  display: block;
+  height: 40px;
+  max-width: 80px;
+  object-fit: cover;
+}
+
+#attach {
+  cursor: pointer;
+  font-size: 0.9em;
+  opacity: 0.8;
+}

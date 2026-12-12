@@ -42,6 +42,8 @@ export interface SessionConfig {
   // gateway); private workspaces are then refused.
   remoteBackend?: boolean;
   privatePaths?: readonly string[];
+  // False when the model cannot take images; undefined when unknown.
+  vision?: boolean;
 }
 
 export interface SessionDeps {
@@ -62,6 +64,8 @@ export interface PromptInput {
   createAnnotations?: boolean;
   maxToolCalls?: number;
   signal?: AbortSignal;
+  // Images attached to the prompt (data URLs).
+  images?: string[];
 }
 
 // Default tool-call budget for one turn when nothing overrides it. Configurable
@@ -98,6 +102,12 @@ function permissionsForMode(mode: PromptMode): ModePermissions {
 // Tools that may change files; the turn's checkpoint is taken before the first.
 const CHANGING_TOOLS = new Set(["replace_text", "create_file", "run_command"]);
 
+// A text-only model gets a note instead of the image, so it can say so.
+function withoutImages(result: ToolResult): ToolResult {
+  if (!result.images?.length) return result;
+  return { ok: false, content: "This model cannot see images. Load a multimodal model (with its projector) to read them." };
+}
+
 export async function runHacklPrompt(
   deps: SessionDeps,
   input: PromptInput,
@@ -127,6 +137,7 @@ export async function runHacklPrompt(
   const skills = discoverSkills(skillDirs(deps.workspace.root()));
   const recordingRunTool = async (request: ToolRequest): Promise<ToolResult> => {
     if (request.name === "read_skill") return readSkill(skills, request.skill, request.file);
+    if (request.name === "read_file" && deps.config.vision === false) return withoutImages(await runTool(request));
     if (CHANGING_TOOLS.has(request.name) && permissions.allowEdits) await checkpoints.beforeChange();
     return runTool(request);
   };
@@ -147,6 +158,7 @@ export async function runHacklPrompt(
       createAnnotations: input.createAnnotations,
       toolCatalog: [renderSkillCatalog(skills), renderToolCatalog(mcpTools)].filter(Boolean).join("\n"),
       environment: environmentBlock(input.mode, deps.workspace.root(), deps.config.sandbox),
+      images: deps.config.vision === false ? undefined : input.images,
     },
   );
   const inputTokens = estimateChatTokens(messages);

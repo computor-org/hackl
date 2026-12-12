@@ -1,4 +1,4 @@
-import { createMcpManager, loadMcpServers, resolveChatTarget, resolveEffectiveContextTokens, buildBackend, loadPrivatePaths, loadSandboxConfig, requiresNonLocalEndpointApproval } from "@hackl/core";
+import { createMcpManager, detectVision, loadMcpServers, resolveChatTarget, resolveEffectiveContextTokens, buildBackend, loadPrivatePaths, loadSandboxConfig, requiresNonLocalEndpointApproval } from "@hackl/core";
 import type { ChatBackend, McpManager, SessionConfig } from "@hackl/core";
 
 export interface ServerAgent {
@@ -59,6 +59,7 @@ export async function createServerAgent(env: NodeJS.ProcessEnv = process.env): P
       sandbox: loadSandboxConfig(env),
       remoteBackend: requiresNonLocalEndpointApproval(target.endpoint),
       privatePaths: loadPrivatePaths(env),
+      vision: await detectVision(target.endpoint, target.model),
     },
   };
 }

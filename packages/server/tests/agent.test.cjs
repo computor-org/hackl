@@ -1,7 +1,13 @@
 const assert = require("node:assert/strict");
 const http = require("node:http");
 const test = require("node:test");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const { createServerAgent } = require("../dist/agent.js");
+
+// The user's own config would connect their MCP servers; tests read an empty one.
+const EMPTY_CONFIG = fs.mkdtempSync(path.join(os.tmpdir(), "hackl-agent-cfg-"));
 
 // Key-protected OpenAI-compatible endpoint as seen by `hackl serve`: /health is
 // open, /models and /chat/completions answer 401 without the bearer token.
@@ -42,6 +48,7 @@ test("createServerAgent discovers the model through the configured API key", asy
     const agent = await createServerAgent({
       HACKL_ENDPOINT: endpoint,
       HACKL_API_KEY: "stub-key",
+      XDG_CONFIG_HOME: EMPTY_CONFIG,
     });
 
     assert.equal(agent.model, "gateway-model");
@@ -52,8 +59,23 @@ test("createServerAgent discovers the model through the configured API key", asy
 test("createServerAgent names the API key fix when the endpoint refuses the key", async () => {
   await withAuthStub(async (endpoint) => {
     await assert.rejects(
-      createServerAgent({ HACKL_ENDPOINT: endpoint }),
+      createServerAgent({ HACKL_ENDPOINT: endpoint, XDG_CONFIG_HOME: EMPTY_CONFIG }),
       /HTTP 401: no API key or a wrong API key was sent.*HACKL_API_KEY/,
     );
+  });
+});
+
+test("createServerAgent connects the MCP servers of the user config for the web UI", async () => {
+  const config = fs.mkdtempSync(path.join(os.tmpdir(), "hackl-agent-cfg-"));
+  const fixture = path.join(__dirname, "..", "..", "core", "tests", "fixtures", "mcp-stdio-server.cjs");
+  fs.mkdirSync(path.join(config, "hackl"));
+  fs.writeFileSync(path.join(config, "hackl", "config.json"), JSON.stringify({ mcp: { fake: { type: "local", command: [process.execPath, fixture] } } }));
+  await withAuthStub(async (endpoint) => {
+    const agent = await createServerAgent({ HACKL_ENDPOINT: endpoint, HACKL_API_KEY: "stub-key", XDG_CONFIG_HOME: config });
+    try {
+      assert.deepEqual(agent.mcp.tools().map((tool) => tool.name), ["mcp__fake__first", "mcp__fake__echo"]);
+    } finally {
+      await agent.mcp.close();
+    }
   });
 });
