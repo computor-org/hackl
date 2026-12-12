@@ -36,3 +36,19 @@ func TestOpenAIRouteSendsAtMostFourStops(t *testing.T) {
 		t.Fatalf("%q %v", a.Text, ok)
 	}
 }
+
+// A target found without a model name gets its FIM dialect from the
+// server's model list, so Qwen models keep the raw FIM prompt.
+func TestDialectFromTheModelListWithoutAName(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			fmt.Fprint(w, `{"data":[{"id":"hackl/qwen4-35b-a3b-iq4"}]}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	if s := Detect(context.Background(), srv.URL, "", ""); s.Dialect != Qwen {
+		t.Fatalf("%+v", s)
+	}
+}

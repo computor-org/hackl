@@ -89,6 +89,9 @@ func Root(endpoint string) string {
 
 // Detect finds the dialect from the model name or llama.cpp's /tokenize.
 func Detect(ctx context.Context, root, model, key string) Support {
+	if model == "" {
+		model = listedModel(ctx, root, key)
+	}
 	if s, ok := byName(model); ok {
 		return s
 	}
@@ -348,4 +351,32 @@ func finalise(content, suffix string, stops []string) string {
 		content = content[:len(content)-len(lead)]
 	}
 	return content
+}
+
+// listedModel is the first model the server lists, for a target found
+// without a model name: the name decides the FIM dialect.
+func listedModel(ctx context.Context, root, key string) string {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", root+"/v1/models", nil)
+	if err != nil {
+		return ""
+	}
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	var p struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&p) != nil || len(p.Data) == 0 {
+		return ""
+	}
+	return p.Data[0].ID
 }

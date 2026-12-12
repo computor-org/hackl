@@ -42,15 +42,18 @@ func (f *infill) server(t *testing.T, answer string) *httptest.Server {
 }
 
 func client(t *testing.T, endpoint string) *jsonrpc.Conn {
+	return clientFor(t, func(ctx context.Context, e, m string) (string, string, string, error) {
+		return endpoint + "/v1", "qwen", "", nil
+	})
+}
+
+func clientFor(t *testing.T, target Target) *jsonrpc.Conn {
 	ar, bw := io.Pipe()
 	br, aw := io.Pipe()
 	c := jsonrpc.New(jsonrpc.Headers(ar, aw), func(ctx context.Context, m string, p json.RawMessage) (any, error) { return nil, nil })
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(func() { cancel(); aw.Close(); bw.Close() })
 	go c.Run(ctx)
-	target := func(ctx context.Context, e, m string) (string, string, string, error) {
-		return endpoint + "/v1", "qwen", "", nil
-	}
 	go Serve(ctx, br, bw, target)
 	var init map[string]any
 	if err := c.Call(ctx, "initialize", map[string]any{"rootUri": "file:///w", "initializationOptions": map[string]any{"autocomplete": map[string]any{"debounceMs": 0}}}, &init); err != nil {
@@ -122,5 +125,35 @@ func TestNoRequestInTheMiddleOfALineOrForDisabledLanguages(t *testing.T) {
 func TestUTF16PositionsMapToBytes(t *testing.T) {
 	if byteOffset("aé😀b", 4) != len("aé😀") || byteOffset("abc", 9) != 3 {
 		t.Error("offsets")
+	}
+}
+
+// An editor and its server start together: autocomplete that found no server
+// tries again instead of staying off for the session.
+func TestAServerThatComesUpLaterIsUsed(t *testing.T) {
+	saved := RetryAfter
+	RetryAfter = 0
+	t.Cleanup(func() { RetryAfter = saved })
+	f := &infill{}
+	srv := f.server(t, "return n\n")
+	var mu sync.Mutex
+	up := false
+	c := clientFor(t, func(ctx context.Context, e, m string) (string, string, string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !up {
+			return "", "", "", fmt.Errorf("no server yet")
+		}
+		return srv.URL + "/v1", "qwen", "", nil
+	})
+	c.Notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": "file:///w/f.py", "languageId": "python", "version": 1, "text": "def f(n):\n    \n"}})
+	if got := complete(t, c, "file:///w/f.py", 1, 4); got != "" {
+		t.Fatalf("answer without a server: %q", got)
+	}
+	mu.Lock()
+	up = true
+	mu.Unlock()
+	if got := complete(t, c, "file:///w/f.py", 1, 4); got != "return n" {
+		t.Fatalf("%q", got)
 	}
 }

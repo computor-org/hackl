@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1
+
+- Autocomplete works with a server that `hackl serve` started, and with one VS Code starts: it uses the running server with its model name, which picks the FIM format, instead of guessing from a fixed list of ports.
+- Autocomplete that found no server tries again after 10 seconds instead of staying off until VS Code reloads.
+
 ## 0.9.0
 
 - Hackl is now one program, `hackl`, written in Go with no dependency beyond its standard library. The CLI needs no Node.js, and the release carries a binary for Linux, macOS and Windows on x64 and arm64. The VS Code extension ships the binary for its platform.
