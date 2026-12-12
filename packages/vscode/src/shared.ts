@@ -234,6 +234,7 @@ export interface HacklConfig {
   maxContextTokensConfigured: boolean;
   enableThinking: boolean;
   reasoningBudget: number;
+  reasoningEffort: string;
   debug: boolean;
   persistSessions: boolean;
   codexEnabled: boolean;

@@ -192,6 +192,9 @@ func run(a Args) (int, error) {
 	if a.Model != "" {
 		s.Model = a.Model
 	}
+	if a.Effort != "" {
+		s.ReasoningEffort = a.Effort
+	}
 	if a.Thinking {
 		s.EnableThinking = true
 	}

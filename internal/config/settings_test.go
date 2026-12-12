@@ -2,12 +2,13 @@ package config
 
 import "testing"
 
-// Agent turns need the model to think, so it does unless the user says no.
+// Agent turns need the model to think at its own default effort, uncapped,
+// unless the user says otherwise.
 func TestThinkingIsOnUnlessSwitchedOff(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("HACKL_ENABLE_THINKING", "")
-	if s := Load(t.TempDir()); !s.EnableThinking || s.ReasoningBudget != 4096 {
-		t.Fatalf("default thinking %v, budget %d", s.EnableThinking, s.ReasoningBudget)
+	if s := Load(t.TempDir()); !s.EnableThinking || s.ReasoningBudget != -1 || s.ReasoningEffort != "" {
+		t.Fatalf("default thinking %v, budget %d, effort %q", s.EnableThinking, s.ReasoningBudget, s.ReasoningEffort)
 	}
 	t.Setenv("HACKL_ENABLE_THINKING", "0")
 	if Load(t.TempDir()).EnableThinking {

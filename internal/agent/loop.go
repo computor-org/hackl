@@ -333,9 +333,9 @@ func (s step) answer(last *lastResult) Answer {
 
 func (s step) assistantMessage() chat.Message {
 	if s.native {
-		return chat.Message{Role: chat.Assistant, Content: s.content, ToolCalls: s.nativeCalls}
+		return chat.Message{Role: chat.Assistant, Content: s.content, ToolCalls: s.nativeCalls, Reasoning: s.reasoning}
 	}
-	return chat.Message{Role: chat.Assistant, Content: s.content}
+	return chat.Message{Role: chat.Assistant, Content: s.content, Reasoning: s.reasoning}
 }
 
 // request streams one completion. withTools offers the tool schemas.

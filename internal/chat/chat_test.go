@@ -179,3 +179,29 @@ func TestVisionIsReadFromPropsOrCapabilities(t *testing.T) {
 		t.Error("capabilities a")
 	}
 }
+
+// Qwen4's template knows low, high and xhigh only: a refused effort is
+// dropped, and the request goes out again at the model's default.
+func TestRefusedEffortIsDroppedAndReasoningGoesBack(t *testing.T) {
+	srv, got := server(t, func(w http.ResponseWriter, body map[string]any) {
+		if body["reasoning_effort"] == "medium" {
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `{"error":{"message":"reasoning_effort \"medium\" is not supported by the chat template"}}`)
+			return
+		}
+		jsonReply("hi")(w, body)
+	})
+	b := New(Config{Endpoint: srv.URL, ReasoningEffort: "medium"})
+	history := []Message{{Role: User, Content: "x"}, {Role: Assistant, Content: "", Reasoning: "plan", ToolCalls: []ToolCall{{ID: "1", Name: "read_file", Arguments: "{}"}}}, {Role: Tool, Content: "ok", ToolCallID: "1"}}
+	for range 2 {
+		if c, err := b.Complete(context.Background(), history, Options{}); err != nil || c.Content != "hi" {
+			t.Fatal(c, err)
+		}
+	}
+	if len(*got) != 3 || (*got)[1].body["reasoning_effort"] != nil || (*got)[2].body["reasoning_effort"] != nil || (*got)[0].body["enable_thinking"] != nil {
+		t.Fatalf("%d requests: %v", len(*got), (*got)[0].body)
+	}
+	if m := (*got)[2].body["messages"].([]any)[1].(map[string]any); m["reasoning_content"] != "plan" {
+		t.Errorf("assistant step sent as %v", m)
+	}
+}

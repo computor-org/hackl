@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync/atomic"
 )
 
 // Role names a message's author.
@@ -44,6 +45,9 @@ type Message struct {
 	// Native calls of an assistant message, and the call a tool message answers.
 	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string     `json:"tool_call_id,omitempty"`
+	// Reasoning of an assistant step goes back to the model, so a thinking
+	// model continues its plan instead of working it out again.
+	Reasoning string `json:"reasoning_content,omitempty"`
 }
 
 // ToolSpec describes a tool for native calling.
@@ -107,6 +111,9 @@ type Config struct {
 	Model          string
 	APIKey         string
 	EnableThinking *bool
+	// ReasoningEffort (low, medium, high, xhigh) goes out as reasoning_effort;
+	// empty leaves the model's own default.
+	ReasoningEffort string
 	// ReasoningBudget caps hidden reasoning; nil leaves the server's default.
 	ReasoningBudget *int
 	// SessionID keeps a conversation on one node of a gateway, whose prompt
@@ -119,6 +126,8 @@ type Config struct {
 type OpenAI struct {
 	cfg      Config
 	endpoint string
+	// noEffort is set once the server refused reasoning_effort or its value.
+	noEffort atomic.Bool
 }
 
 // New returns a backend for cfg.
@@ -181,6 +190,9 @@ func WireMessage(m Message) map[string]any {
 	if m.ToolCallID != "" {
 		out["tool_call_id"] = m.ToolCallID
 	}
+	if m.Reasoning != "" {
+		out["reasoning_content"] = m.Reasoning
+	}
 	return out
 }
 
@@ -207,10 +219,17 @@ func (b *OpenAI) body(messages []Message, o Options) map[string]any {
 	if thinking != nil && !*thinking {
 		body["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
 		body["enable_thinking"] = false
-	} else if b.cfg.ReasoningBudget != nil {
-		// llama.cpp honours this per request unless the server was started
-		// with --reasoning-budget; -1 is unrestricted.
-		body["thinking_budget_tokens"] = *b.cfg.ReasoningBudget
+	} else {
+		// One switch per request: Qwen's template refuses enable_thinking
+		// next to a contradicting effort.
+		if e := b.cfg.ReasoningEffort; e != "" && !b.noEffort.Load() {
+			body["reasoning_effort"] = e
+		}
+		if b.cfg.ReasoningBudget != nil && *b.cfg.ReasoningBudget >= 0 {
+			// llama.cpp honours this per request unless the server was
+			// started with --reasoning-budget.
+			body["thinking_budget_tokens"] = *b.cfg.ReasoningBudget
+		}
 	}
 	if len(o.Tools) > 0 {
 		tools := make([]any, len(o.Tools))
@@ -226,8 +245,27 @@ func (b *OpenAI) body(messages []Message, o Options) map[string]any {
 // CLI and the editors alike.
 const APIKeyHint = "Set it with --api-key or HACKL_API_KEY (in VS Code: Hackl: Set API Key)."
 
-// Complete sends one request.
+// Complete sends one request. A server whose template knows other effort
+// levels (Qwen4 has no medium) gets the request again without the effort,
+// so the model's default applies.
 func (b *OpenAI) Complete(ctx context.Context, messages []Message, o Options) (Completion, error) {
+	c, err := b.complete(ctx, messages, o)
+	var e *statusError
+	if err != nil && errors.As(err, &e) && e.status == 400 && strings.Contains(e.server, "reasoning_effort") && b.cfg.ReasoningEffort != "" && !b.noEffort.Swap(true) {
+		return b.complete(ctx, messages, o)
+	}
+	return c, err
+}
+
+type statusError struct {
+	status int
+	server string
+	err    error
+}
+
+func (e *statusError) Error() string { return e.err.Error() }
+
+func (b *OpenAI) complete(ctx context.Context, messages []Message, o Options) (Completion, error) {
 	payload, err := json.Marshal(b.body(messages, o))
 	if err != nil {
 		return Completion{}, err
@@ -258,7 +296,7 @@ func (b *OpenAI) Complete(ctx context.Context, messages []Message, o Options) (C
 		}
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		json.Unmarshal(data, &e)
-		return Completion{}, requestError(b.endpoint, resp.StatusCode, e.Error.Message, strings.TrimSpace(b.cfg.APIKey) != "")
+		return Completion{}, &statusError{resp.StatusCode, e.Error.Message, requestError(b.endpoint, resp.StatusCode, e.Error.Message, strings.TrimSpace(b.cfg.APIKey) != "")}
 	}
 	if o.OnDelta != nil {
 		return readStream(resp.Body, o.OnDelta)

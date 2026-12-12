@@ -88,6 +88,7 @@ function agentSettings(): Record<string, unknown> {
     maxToolCalls: cfg.maxToolCalls,
     enableThinking: cfg.enableThinking,
     reasoningBudget: cfg.reasoningBudget,
+    reasoningEffort: cfg.reasoningEffort,
     codexCommand: cfg.codexCommand,
     sandbox: cfg.sandbox,
     mcp: cfg.mcp,

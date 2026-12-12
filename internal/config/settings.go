@@ -23,6 +23,7 @@ type Settings struct {
 	ContextTokens   int    `json:"maxContextTokens"`
 	EnableThinking  bool   `json:"enableThinking"`
 	ReasoningBudget int    `json:"reasoningBudget"`
+	ReasoningEffort string `json:"reasoningEffort"`
 	Debug           bool   `json:"debug"`
 	PersistSessions bool   `json:"persistSessions"`
 	CodexCommand    string `json:"codexCommand"`
@@ -36,7 +37,7 @@ type Settings struct {
 
 // Defaults are the built-in settings.
 func Defaults() Settings {
-	return Settings{MaxToolFileChars: 12000, MaxToolCalls: 128, EnableThinking: true, ReasoningBudget: 4096,
+	return Settings{MaxToolFileChars: 12000, MaxToolCalls: 128, EnableThinking: true, ReasoningBudget: -1,
 		PersistSessions: true, CodexCommand: "codex", ToolCalls: "auto", MCP: map[string]any{}}
 }
 
@@ -110,6 +111,7 @@ func (s *Settings) apply(m map[string]any) {
 	num("maxContextTokens", &s.ContextTokens)
 	boolean("enableThinking", &s.EnableThinking)
 	num("reasoningBudget", &s.ReasoningBudget)
+	str("reasoningEffort", &s.ReasoningEffort)
 	boolean("debug", &s.Debug)
 	boolean("persistSessions", &s.PersistSessions)
 	str("codexCommand", &s.CodexCommand)
@@ -162,6 +164,9 @@ func (s *Settings) applyEnv() {
 				*dst = n
 			}
 		}
+	}
+	if v, ok := env("HACKL_REASONING_EFFORT"); ok {
+		s.ReasoningEffort = v
 	}
 	if v, ok := env("HACKL_CODEX_COMMAND"); ok {
 		s.CodexCommand = v

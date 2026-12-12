@@ -41,7 +41,7 @@ const (
 func EstimateTokens(messages []chat.Message) int {
 	total := 0
 	for _, m := range messages {
-		n := len(m.Content)
+		n := len(m.Content) + len(m.Reasoning)
 		for _, c := range m.ToolCalls {
 			n += len(c.Name) + len(c.Arguments)
 		}

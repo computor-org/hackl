@@ -87,9 +87,10 @@ func Open(ctx context.Context, o Options) (*App, error) {
 		}
 		endpoint, model = t.Endpoint, t.Model
 		cfg := chat.Config{Endpoint: endpoint, Model: model, APIKey: s.APIKey}
-		thinking := s.EnableThinking
+		thinking := s.EnableThinking && s.ReasoningEffort != "off"
 		cfg.EnableThinking = &thinking
 		if thinking {
+			cfg.ReasoningEffort = s.ReasoningEffort
 			budget := s.ReasoningBudget
 			cfg.ReasoningBudget = &budget
 		}

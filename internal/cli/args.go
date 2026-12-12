@@ -30,6 +30,7 @@ type Args struct {
 	JSON, Yes, NoColor      bool
 	Thinking, Staged, Codex bool
 	Commit                  string
+	Effort                  string
 	MCPFilter               []string
 	Help, Version           bool
 }
@@ -59,7 +60,7 @@ var (
 	}
 	stringFlags = map[string]func(*Args, string) error{
 		"--host": func(a *Args, v string) error { a.Host = v; return nil }, "--token": func(a *Args, v string) error { a.Token = v; return nil },
-		"--model": func(a *Args, v string) error { a.Model = v; return nil }, "--endpoint": func(a *Args, v string) error { a.Endpoint = v; return nil },
+		"--model": func(a *Args, v string) error { a.Model = v; return nil }, "--effort": func(a *Args, v string) error { a.Effort = v; return nil }, "--endpoint": func(a *Args, v string) error { a.Endpoint = v; return nil },
 		"--api-key": func(a *Args, v string) error { a.APIKey = v; return nil }, "--cwd": func(a *Args, v string) error { a.Cwd = v; return nil },
 		"--commit": func(a *Args, v string) error { a.Commit = v; return nil },
 		"--mcp":    func(a *Args, v string) error { a.MCPFilter = append(a.MCPFilter, v); return nil },
@@ -251,6 +252,8 @@ Options:
   --mcp <name>                 only connect the named MCP server (repeatable)
   --codex                      use the Codex backend
   --thinking                   show model reasoning
+  --effort <level>             reasoning effort: off, low, medium, high, xhigh
+                               (default: the model's own)
   --json                       emit NDJSON events (for scripting)
   -y, --yes                    auto-approve gated actions (non-interactive)
   --no-color                   disable ANSI colors
