@@ -105,6 +105,7 @@ async function main(): Promise<void> {
       process.stderr.write(`session ${session.id} (hackl --resume ${session.id})\n`);
     }
   } finally {
+    ctx.deps.backend.dispose?.();
     await ctx.mcp?.close();
     await lease?.release();
     rl?.close();

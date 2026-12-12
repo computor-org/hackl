@@ -36,6 +36,9 @@ export interface ChatCompletion {
 
 export interface ChatBackend {
   complete(messages: ChatMessage[], options?: ChatCompleteOptions): Promise<ChatCompletion>;
+  // Ends child processes such as Codex's app-server. Without it a frontend
+  // that is done keeps running, or leaves one process behind per prompt.
+  dispose?(): void;
 }
 
 export interface ChatCompleteOptions {

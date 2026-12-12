@@ -112,3 +112,26 @@ test("a failed tool call is shown in text output and in NDJSON", async () => {
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("with --codex and a model no local server offers, the CLI answers through Codex and exits", async () => {
+  const fakeCodex = path.join(__dirname, "fixtures", "fake-codex.cjs");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "hackl-cli-codex-"));
+  const started = Date.now();
+  const result = await new Promise((resolve, reject) => {
+    // No --endpoint: before the fix the CLI looked for a local server offering
+    // "gpt-test" first, and after the answer the app-server kept it alive.
+    const child = spawn(process.execPath, [CLI, "--codex", "--model", "gpt-test", "--mode", "agent", "--yes", "--json", "say done"], {
+      env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), XDG_STATE_HOME: path.join(home, ".state"), XDG_RUNTIME_DIR: path.join(home, ".run"), HACKL_CODEX_COMMAND: fakeCodex },
+      cwd: workspace,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    const timer = setTimeout(() => { child.kill(); reject(new Error(`CLI did not exit: ${stdout}`)); }, 20000);
+    child.stdout.on("data", (chunk) => { stdout += chunk; });
+    child.on("close", (code) => { clearTimeout(timer); resolve({ code, stdout }); });
+  });
+  fs.rmSync(home, { recursive: true, force: true });
+  assert.equal(result.code, 0);
+  assert.match(result.stdout, /"type":"done","content":"Done\."/);
+  assert.ok(Date.now() - started < 20000);
+});

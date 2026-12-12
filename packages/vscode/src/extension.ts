@@ -700,16 +700,18 @@ async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
   const choiceForCall: BackendChoice = useCodex
     ? { kind: "codex", model: target.model }
     : { kind: "local", endpoint: target.endpoint, model: target.model };
+  // One backend per prompt; Codex's app-server child ends with the prompt.
+  const backend = buildBackend({
+    choice: choiceForCall,
+    enableThinking,
+    reasoningBudget,
+    apiKey,
+    codexCommand,
+    cwd: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+    clientVersion: extensionContext?.extension.packageJSON?.version,
+  });
   const answer = await runHacklPrompt({
-    backend: buildBackend({
-      choice: choiceForCall,
-      enableThinking,
-      reasoningBudget,
-      apiKey,
-      codexCommand,
-      cwd: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
-      clientVersion: extensionContext?.extension.packageJSON?.version,
-    }),
+    backend,
     workspace: createVsCodeWorkspaceHost(),
     config: {
       maxToolFileChars,
@@ -732,7 +734,7 @@ async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
     maxToolCalls: cfg.maxToolCalls,
     signal,
     images: options.images,
-  }, (event) => forwardSessionEvent(event, progress));
+  }, (event) => forwardSessionEvent(event, progress)).finally(() => backend.dispose?.());
   debug?.("prompt.answer", answer);
 
   const result: ChatAnswer = { content: answer.content, reasoning: answer.reasoning, transcript: answer.transcript };
