@@ -47,6 +47,8 @@ export interface ApprovalPrompt {
   prefix?: string;
   risky?: boolean;
   scopes?: ApprovalScope[];
+  // Leaves the sandbox: never approved by a blanket --yes.
+  unsandboxed?: boolean;
 }
 
 export interface WorkspaceToolHost {
@@ -163,7 +165,31 @@ async function runCommand(
     }
   }
   const result = await spawnCommand(request, root, options);
+  if (sandboxed && !result.ok && looksLikeSandboxDenial(result.content)) {
+    return { ...await offerUnsandboxedRetry(request, root, options, result), gitApproved: gitApproval.approved };
+  }
   return { ...result, gitApproved: gitApproval.approved };
+}
+
+// Exit codes 126 and 127 mean "not executable" and "not found", not a denial.
+function looksLikeSandboxDenial(content: string): boolean {
+  if (/^exit 12[67]\b/.test(content)) return false;
+  return /read-only file system|operation not permitted|permission denied|\bE(?:ROFS|PERM|ACCES)\b|sandbox/i.test(content);
+}
+
+// A command the sandbox stopped, such as git push needing ~/.ssh, may run
+// outside it once the user agrees. The approval covers this one run.
+async function offerUnsandboxedRetry(request: RunCommandRequest, root: string, options: WorkspaceToolOptions, failed: ToolResult): Promise<ToolResult> {
+  const answer = normalizeApproval(await options.requestApproval?.({
+    title: "Run without the sandbox?",
+    detail: `${commandLine(request)}\n\nThe command failed inside the sandbox, which keeps writes in the workspace and hides credentials such as ~/.ssh:\n${failed.content.split("\n").slice(-3).join("\n")}`,
+    approveLabel: "Run unsandboxed",
+    denyLabel: "Keep the failure",
+    risky: true,
+    unsandboxed: true,
+  }));
+  if (!answer.approved) return failed;
+  return spawnCommand(request, root, { ...options, sandbox: { mode: "off" } });
 }
 
 function spawnCommand(request: RunCommandRequest, cwd: string, options: WorkspaceToolOptions): Promise<ToolResult> {
