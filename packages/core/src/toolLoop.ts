@@ -112,6 +112,13 @@ export async function completeWithTools(options: ToolLoopOptions): Promise<ToolL
 
     const content = completion.content;
     options.debug?.("toolLoop.completion", { toolCalls, content, reasoning: completion.reasoning });
+    if (completion.repeated) {
+      options.debug?.("toolLoop.repetition", { toolCalls });
+      messages.push({ role: "assistant", content });
+      messages.push({ role: "user", content: "HACKL_TOOL_RESULT repetition error\n\nYour answer started repeating itself and was cut. Continue with the next tool call, or give the final answer." });
+      reportTokenBudget(messages, options);
+      continue;
+    }
     const request = parseAnyToolRequest(content, options.extraTools?.names);
     if (!request) {
       if (containsToolCall(content)) {
@@ -338,7 +345,8 @@ async function completeUntilToolRequest(
   options: ToolLoopOptions,
   router: DeltaRouter,
   messages: ChatMessage[],
-): Promise<{ content: string; reasoning?: string }> {
+): Promise<{ content: string; reasoning?: string; repeated?: boolean }> {
+  let checkedAt = 0;
   try {
     return await options.backend.complete(messages, {
       onDelta: (delta) => {
@@ -347,19 +355,41 @@ async function completeUntilToolRequest(
         if (request) {
           throw new EarlyToolRequest(router.answer);
         }
+        // A tool call still streaming may carry repetitive file content.
+        if (router.answer.length - checkedAt >= REPEAT_CHECK_EVERY && !OPEN_TOOL_CALL.test(router.answer)) {
+          checkedAt = router.answer.length;
+          const cut = repetitionCut(router.answer);
+          if (cut !== undefined) throw new EarlyToolRequest(router.answer.slice(0, cut), true);
+        }
       },
       signal: options.signal,
     });
   } catch (error) {
     if (error instanceof EarlyToolRequest) {
-      return { content: error.content };
+      return { content: error.content, repeated: error.repeated };
     }
     throw error;
   }
 }
 
+const REPEAT_CHECK_EVERY = 256;
+const OPEN_TOOL_CALL = /HACKL_TOOL|<tool_call>|<function=|<tool_use>/;
+const REPEAT_TAIL = 400;
+
+// A model stuck in a loop writes the same passage again and again until the
+// output limit (Qwen4 once wrote 176k tokens in 22 minutes). When the last
+// passage already appeared twice, the answer is cut after its first copy.
+export function repetitionCut(text: string): number | undefined {
+  if (text.length < REPEAT_TAIL * 3) return undefined;
+  const tail = text.slice(-REPEAT_TAIL);
+  const first = text.indexOf(tail);
+  const second = text.indexOf(tail, first + 1);
+  if (second < 0 || second >= text.length - REPEAT_TAIL) return undefined;
+  return first + REPEAT_TAIL;
+}
+
 class EarlyToolRequest extends Error {
-  constructor(readonly content: string) {
+  constructor(readonly content: string, readonly repeated = false) {
     super("Tool request detected.");
   }
 }

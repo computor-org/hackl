@@ -519,3 +519,41 @@ test("completeWithTools reruns the same test after each edit and stops only on c
   assert.equal(answer.content, "Tests pass.");
   assert.equal(ran.filter((name) => name === "run_command").length, 3);
 });
+
+test("a looping answer is cut after its first copy and the agent continues", async () => {
+  const { repetitionCut } = require("../dist/toolLoop.js");
+  const passage = "Now I understand the issue. Let me look at db2val more carefully: the problem is on line 524 where mflag is checked. ".repeat(4);
+  const looping = "Intro. " + passage.repeat(6);
+  const cut = repetitionCut(looping);
+  assert.ok(cut !== undefined && cut < looping.length / 2);
+  assert.equal(repetitionCut("Plain answer without repeats. ".repeat(3) + "x".repeat(10)), undefined);
+
+  let calls = 0;
+  const seen = [];
+  const backend = {
+    async complete(messages, options) {
+      calls += 1;
+      seen.push(messages.at(-1).content);
+      if (calls === 1) {
+        for (let i = 0; i < 40; i++) options.onDelta({ type: "answer", text: passage });
+        throw new Error("the loop should have been cut");
+      }
+      return { content: "Fixed." };
+    },
+  };
+  const answer = await completeWithTools({ backend, messages: [{ role: "user", content: "fix" }], maxToolCalls: 8, runTool: async () => ({ ok: true, content: "" }) });
+  assert.equal(answer.content, "Fixed.");
+  assert.match(seen[1], /started repeating itself and was cut/);
+});
+
+test("repetitive content inside a streaming tool call is not cut", async () => {
+  const backend = {
+    async complete(_messages, options) {
+      options.onDelta({ type: "answer", text: 'HACKL_TOOL {"name":"create_file","path":"t.txt","content":"' });
+      for (let i = 0; i < 40; i++) options.onDelta({ type: "answer", text: "row 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25\\n".repeat(8) });
+      return { content: "done" };
+    },
+  };
+  const answer = await completeWithTools({ backend, messages: [{ role: "user", content: "write" }], maxToolCalls: 0, runTool: async () => ({ ok: true, content: "" }) });
+  assert.doesNotMatch(answer.content, /repeating/);
+});

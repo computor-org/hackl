@@ -80,6 +80,8 @@ export async function sendChat(messages: ChatMessage[], options: ChatClientOptio
   return completion.content;
 }
 
+export const DEFAULT_MAX_OUTPUT_TOKENS = 16384;
+
 class OpenAICompatibleBackend implements ChatBackend {
   private readonly endpoint: string;
   private readonly fetchImpl: typeof fetch;
@@ -147,15 +149,18 @@ class OpenAICompatibleBackend implements ChatBackend {
     stream: boolean,
     requestOptions: ChatCompleteOptions,
   ): Record<string, unknown> {
+    // No temperature: the server's sampler preset (Qwen's 0.6 on the managed
+    // engine) applies. A fixed 0.2 drove Qwen4 into repetition loops.
     const body: Record<string, unknown> = {
         model: this.options.model,
         messages: messages.map(wireMessage),
         stream,
-        temperature: 0.2,
     };
-    if (typeof requestOptions.maxOutputTokens === "number" && Number.isFinite(requestOptions.maxOutputTokens)) {
-      body.max_tokens = Math.max(1, Math.floor(requestOptions.maxOutputTokens));
-    }
+    // A bound on every answer, so a loop ends instead of filling the context.
+    const maxOutputTokens = typeof requestOptions.maxOutputTokens === "number" && Number.isFinite(requestOptions.maxOutputTokens)
+      ? requestOptions.maxOutputTokens
+      : DEFAULT_MAX_OUTPUT_TOKENS;
+    body.max_tokens = Math.max(1, Math.floor(maxOutputTokens));
     const enableThinking = requestOptions.enableThinking ?? this.options.enableThinking;
     if (enableThinking === false) {
       body.chat_template_kwargs = { enable_thinking: false };
