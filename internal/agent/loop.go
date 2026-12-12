@@ -108,6 +108,7 @@ func (l *Loop) Turn(ctx context.Context, msgs []chat.Message) (Answer, error) {
 			}
 		}
 		if len(calls) == 0 {
+			// Unreadable tool markup gets a correction, twice at most.
 			if tools.ContainsToolCall(step.content) {
 				invalid[step.content]++
 				msgs = append(msgs, chat.Message{Role: chat.Assistant, Content: step.content})
@@ -117,14 +118,9 @@ func (l *Loop) Turn(ctx context.Context, msgs []chat.Message) (Answer, error) {
 				msgs = append(msgs, chat.Message{Role: chat.User, Content: "HACKL_TOOL_RESULT invalid error\n\n" + invalidReason(step.content) + " Call the tool again with valid arguments, or answer in plain text."})
 				continue
 			}
-			answer, reasoning := SplitReasoning(step.content)
-			if answer == "" {
-				answer = step.content
-			}
-			if step.reasoning != "" {
-				reasoning = step.reasoning
-			}
-			return Answer{Content: finalContent(answer, last), Reasoning: reasoning, Transcript: transcript}, nil
+			a := step.answer(last)
+			a.Transcript = transcript
+			return a, nil
 		}
 		sig := signature(calls)
 		if sig == lastSig {
@@ -321,6 +317,18 @@ type step struct {
 	nativeCalls        []chat.ToolCall
 	calls              []tools.Call
 	repeated           bool
+}
+
+// answer is the step's text as the turn's final answer.
+func (s step) answer(last *lastResult) Answer {
+	answer, reasoning := SplitReasoning(s.content)
+	if answer == "" {
+		answer = s.content
+	}
+	if s.reasoning != "" {
+		reasoning = s.reasoning
+	}
+	return Answer{Content: finalContent(answer, last), Reasoning: reasoning}
 }
 
 func (s step) assistantMessage() chat.Message {

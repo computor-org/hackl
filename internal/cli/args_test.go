@@ -1,0 +1,44 @@
+package cli
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestParseFlagsPromptAndSubcommands(t *testing.T) {
+	a, err := Parse([]string{"--mode=edit", "--model", "q", "--mcp", "a", "--mcp=b", "-y", "fix", "the", "bug"})
+	if err != nil || a.Mode != "edit" || a.Model != "q" || !reflect.DeepEqual(a.MCPFilter, []string{"a", "b"}) || !a.Yes || a.Prompt != "fix the bug" {
+		t.Fatalf("%+v %v", a, err)
+	}
+	if a, _ := Parse([]string{"--resume", "2026-12-11-a1b2c3"}); a.Resume != "2026-12-11-a1b2c3" {
+		t.Error(a.Resume)
+	}
+	if a, _ := Parse([]string{"--resume", "what", "next"}); a.Resume != "-" || a.Prompt != "what next" {
+		t.Error(a)
+	}
+	if a, _ := Parse([]string{"serve", "qwen", "--port", "9000", "--open"}); a.Command != "serve" || a.EngineArg != "qwen" || a.Port != 9000 || !a.Open {
+		t.Error(a)
+	}
+	if a, _ := Parse([]string{"models", "install", "x"}); a.ModelsInstall != "x" {
+		t.Error(a)
+	}
+	if a, _ := Parse([]string{"acp"}); a.Command != "acp" {
+		t.Error(a)
+	}
+}
+
+func TestParseRejectsBadInput(t *testing.T) {
+	for argv, want := range map[string]string{
+		"--mode nope":        "invalid --mode",
+		"--port 99999 serve": "--port requires",
+		"--bogus":            "unknown option",
+		"--model":            "--model requires a value",
+		"--open hi":          "require `hackl serve`",
+		"models drop x":      "usage: hackl models",
+	} {
+		if _, err := Parse(strings.Fields(argv)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", argv, err)
+		}
+	}
+}

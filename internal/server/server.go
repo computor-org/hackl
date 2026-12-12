@@ -211,178 +211,201 @@ type clientMessage struct {
 	Value      string `json:"value"`
 }
 
+// conversation is one browser tab's chat.
+type conversation struct {
+	conn      *Conn
+	o         Options
+	session   *agent.Session
+	engine    *engine.Manager
+	mu        sync.Mutex
+	history   []chat.Message
+	approvals map[string]chan tools.Approval
+	nextID    int
+	cancel    context.CancelFunc
+}
+
+func (c *conversation) send(v any) {
+	b, _ := json.Marshal(v)
+	c.conn.Send(b)
+}
+
+// rejectAll answers open approvals with no; the caller holds c.mu.
+func (c *conversation) rejectAll() {
+	for id, ch := range c.approvals {
+		ch <- tools.Approval{}
+		delete(c.approvals, id)
+	}
+}
+
+func (c *conversation) ask(ctx context.Context, r tools.ApprovalRequest) tools.Approval {
+	c.mu.Lock()
+	c.nextID++
+	id := fmt.Sprint(c.nextID)
+	ch := make(chan tools.Approval, 1)
+	c.approvals[id] = ch
+	c.mu.Unlock()
+	msg := map[string]any{}
+	b, _ := json.Marshal(r)
+	json.Unmarshal(b, &msg)
+	msg["type"], msg["id"] = "approvalRequested", id
+	c.send(msg)
+	select {
+	case a := <-ch:
+		return a
+	case <-ctx.Done():
+		return tools.Approval{}
+	}
+}
+
 // serveConn runs one conversation until the socket closes.
-func serveConn(c *Conn, o Options) {
-	send := func(v any) {
-		b, _ := json.Marshal(v)
-		c.Send(b)
-	}
-	var mu sync.Mutex
-	var history []chat.Message
-	approvals := map[string]chan tools.Approval{}
-	nextID := 0
-	var cancel context.CancelFunc
-	rejectAll := func() {
-		for id, ch := range approvals {
-			ch <- tools.Approval{}
-			delete(approvals, id)
-		}
-	}
-	ask := func(ctx context.Context, r tools.ApprovalRequest) tools.Approval {
-		mu.Lock()
-		nextID++
-		id := fmt.Sprint(nextID)
-		ch := make(chan tools.Approval, 1)
-		approvals[id] = ch
-		mu.Unlock()
-		msg := map[string]any{"type": "approvalRequested", "id": id}
-		b, _ := json.Marshal(r)
-		json.Unmarshal(b, &msg)
-		msg["type"], msg["id"] = "approvalRequested", id
-		send(msg)
-		select {
-		case a := <-ch:
-			return a
-		case <-ctx.Done():
-			return tools.Approval{}
-		}
-	}
-	session := o.NewSession(ask)
-	send(map[string]any{"type": "state", "connected": true, "endpoint": o.Endpoint, "model": o.Model, "modes": allModes, "defaultMode": "agent", "yoloAllowed": o.AllowYolo})
-	m := &engine.Manager{}
+func serveConn(conn *Conn, o Options) {
+	c := &conversation{conn: conn, o: o, engine: &engine.Manager{}, approvals: map[string]chan tools.Approval{}}
+	c.session = o.NewSession(c.ask)
+	c.send(map[string]any{"type": "state", "connected": true, "endpoint": o.Endpoint, "model": o.Model, "modes": allModes, "defaultMode": "agent", "yoloAllowed": o.AllowYolo})
 	defer func() {
-		mu.Lock()
-		if cancel != nil {
-			cancel()
+		c.mu.Lock()
+		if c.cancel != nil {
+			c.cancel()
 		}
-		rejectAll()
-		mu.Unlock()
+		c.rejectAll()
+		c.mu.Unlock()
 	}()
 	for {
-		data, err := c.Read()
+		data, err := conn.Read()
 		if err != nil {
 			return
 		}
 		var msg clientMessage
-		if json.Unmarshal(data, &msg) != nil {
-			continue
+		if json.Unmarshal(data, &msg) == nil {
+			c.handle(msg)
 		}
-		switch msg.Type {
-		case "ready":
-			mu.Lock()
-			h := prompt.DisplayHistory(history)
-			mu.Unlock()
-			entries := make([]map[string]string, 0, len(h))
-			for _, e := range h {
-				entries = append(entries, map[string]string{"role": string(e.Role), "content": e.Content})
-			}
-			send(map[string]any{"type": "history", "entries": entries})
-		case "clear":
-			mu.Lock()
-			if cancel != nil {
-				cancel()
-			}
-			history = nil
-			mu.Unlock()
-			send(map[string]any{"type": "cleared"})
-		case "cancel":
-			mu.Lock()
-			if cancel != nil {
-				cancel()
-			}
-			rejectAll()
-			mu.Unlock()
-		case "approvalResponse":
-			mu.Lock()
-			if ch, ok := approvals[msg.ApprovalID]; ok {
-				ch <- tools.Approval{Approved: msg.Approved, Scope: policy.ParseScope(msg.Scope)}
-				delete(approvals, msg.ApprovalID)
-			}
-			mu.Unlock()
-		case "prompt":
-			p := strings.TrimSpace(msg.Prompt)
-			if p == "" {
-				continue
-			}
-			mu.Lock()
-			busy := cancel != nil
-			mu.Unlock()
-			if busy {
-				send(map[string]any{"type": "error", "message": "A turn is already running. Cancel it before sending another prompt."})
-				continue
-			}
-			if p == "/undo" {
-				text, err := checkpoint.Undo(session.Root)
-				if err != nil {
-					send(map[string]any{"type": "error", "message": err.Error()})
-				} else {
-					send(map[string]any{"type": "done", "content": text})
-				}
-				continue
-			}
-			mode := msg.Mode
-			if !slices.Contains(allModes, mode) {
-				mode = "ask"
-			}
-			if mode == "yolo" && !o.AllowYolo {
-				send(map[string]any{"type": "error", "message": "Yolo mode is disabled on this server. Start it with --allow-yolo to enable running any command without approval."})
-				continue
-			}
-			var images []string
-			for _, i := range msg.Images {
-				if s, ok := i.(string); ok && imageURL.MatchString(s) && len(images) < 4 {
-					images = append(images, s)
-				}
-			}
-			ctx, stop := context.WithCancel(context.Background())
-			mu.Lock()
-			cancel = stop
-			prev := append([]chat.Message(nil), history...)
-			mu.Unlock()
-			go func() {
-				ans, err := session.Turn(ctx, agent.TurnInput{Prompt: p, Mode: prompt.ParseMode(mode), History: prev, Images: images},
-					func(e agent.Event) {
-						if ctx.Err() == nil {
-							send(e)
-						}
-					})
-				mu.Lock()
-				if err == nil && ctx.Err() == nil {
-					history = append(append(history, chat.Message{Role: chat.User, Content: p}), ans.Transcript...)
-					history = append(history, chat.Message{Role: chat.Assistant, Content: ans.Content})
-				}
-				cancel = nil
-				rejectAll()
-				mu.Unlock()
-				stop()
-			}()
-		case "engine":
-			switch msg.Action {
-			case "status":
-				st := map[string]any{"state": "stopped"}
-				if s := engine.QuerySession(context.Background()); s != nil && s.State != "stopped" {
-					state := "running-external"
-					if s.State == "running-managed" {
-						state = "running-managed"
-					}
-					model := s.Alias
-					if model == "" {
-						model = s.Model
-					}
-					st = map[string]any{"state": state, "endpoint": s.Endpoint, "model": model, "pid": s.PID}
-				}
-				send(map[string]any{"type": "engineState", "status": st})
-			case "list":
-				send(map[string]any{"type": "engineModels", "models": m.Models()})
-			}
-		case "engineSet":
-			if msg.Key != "model" {
-				send(map[string]any{"type": "engineLog", "text": "error: only the next-start model can be changed while an owner is active"})
-				continue
-			}
-			m.SetConfig(func(c *engine.Config) { c.Model = msg.Value })
-			send(map[string]any{"type": "engineModels", "models": m.Models()})
-			send(map[string]any{"type": "engineLog", "text": "model " + msg.Value + " will apply after the current owner exits"})
+	}
+}
+
+func (c *conversation) handle(msg clientMessage) {
+	switch msg.Type {
+	case "ready":
+		c.mu.Lock()
+		shown := prompt.DisplayHistory(c.history)
+		c.mu.Unlock()
+		entries := make([]map[string]string, 0, len(shown))
+		for _, e := range shown {
+			entries = append(entries, map[string]string{"role": string(e.Role), "content": e.Content})
 		}
+		c.send(map[string]any{"type": "history", "entries": entries})
+	case "clear":
+		c.mu.Lock()
+		if c.cancel != nil {
+			c.cancel()
+		}
+		c.history = nil
+		c.mu.Unlock()
+		c.send(map[string]any{"type": "cleared"})
+	case "cancel":
+		c.mu.Lock()
+		if c.cancel != nil {
+			c.cancel()
+		}
+		c.rejectAll()
+		c.mu.Unlock()
+	case "approvalResponse":
+		c.mu.Lock()
+		if ch, ok := c.approvals[msg.ApprovalID]; ok {
+			ch <- tools.Approval{Approved: msg.Approved, Scope: policy.ParseScope(msg.Scope)}
+			delete(c.approvals, msg.ApprovalID)
+		}
+		c.mu.Unlock()
+	case "prompt":
+		c.prompt(msg)
+	case "engine":
+		c.engineAction(msg.Action)
+	case "engineSet":
+		if msg.Key != "model" {
+			c.send(map[string]any{"type": "engineLog", "text": "error: only the next-start model can be changed while an owner is active"})
+			return
+		}
+		c.engine.SetConfig(func(cfg *engine.Config) { cfg.Model = msg.Value })
+		c.send(map[string]any{"type": "engineModels", "models": c.engine.Models()})
+		c.send(map[string]any{"type": "engineLog", "text": "model " + msg.Value + " will apply after the current owner exits"})
+	}
+}
+
+func (c *conversation) prompt(msg clientMessage) {
+	p := strings.TrimSpace(msg.Prompt)
+	if p == "" {
+		return
+	}
+	c.mu.Lock()
+	busy := c.cancel != nil
+	c.mu.Unlock()
+	if busy {
+		c.send(map[string]any{"type": "error", "message": "A turn is already running. Cancel it before sending another prompt."})
+		return
+	}
+	if p == "/undo" {
+		text, err := checkpoint.Undo(c.session.Root)
+		if err != nil {
+			c.send(map[string]any{"type": "error", "message": err.Error()})
+		} else {
+			c.send(map[string]any{"type": "done", "content": text})
+		}
+		return
+	}
+	mode := msg.Mode
+	if !slices.Contains(allModes, mode) {
+		mode = "ask"
+	}
+	if mode == "yolo" && !c.o.AllowYolo {
+		c.send(map[string]any{"type": "error", "message": "Yolo mode is disabled on this server. Start it with --allow-yolo to enable running any command without approval."})
+		return
+	}
+	var images []string
+	for _, i := range msg.Images {
+		if s, ok := i.(string); ok && imageURL.MatchString(s) && len(images) < 4 {
+			images = append(images, s)
+		}
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	c.mu.Lock()
+	c.cancel = stop
+	prev := append([]chat.Message(nil), c.history...)
+	c.mu.Unlock()
+	go func() {
+		defer stop()
+		ans, err := c.session.Turn(ctx, agent.TurnInput{Prompt: p, Mode: prompt.ParseMode(mode), History: prev, Images: images},
+			func(e agent.Event) {
+				if ctx.Err() == nil {
+					c.send(e)
+				}
+			})
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if err == nil && ctx.Err() == nil {
+			c.history = append(append(c.history, chat.Message{Role: chat.User, Content: p}), ans.Transcript...)
+			c.history = append(c.history, chat.Message{Role: chat.Assistant, Content: ans.Content})
+		}
+		c.cancel = nil
+		c.rejectAll()
+	}()
+}
+
+func (c *conversation) engineAction(action string) {
+	switch action {
+	case "status":
+		st := map[string]any{"state": "stopped"}
+		if s := engine.QuerySession(context.Background()); s != nil && s.State != "stopped" {
+			state := "running-external"
+			if s.State == "running-managed" {
+				state = "running-managed"
+			}
+			model := s.Alias
+			if model == "" {
+				model = s.Model
+			}
+			st = map[string]any{"state": state, "endpoint": s.Endpoint, "model": model, "pid": s.PID}
+		}
+		c.send(map[string]any{"type": "engineState", "status": st})
+	case "list":
+		c.send(map[string]any{"type": "engineModels", "models": c.engine.Models()})
 	}
 }

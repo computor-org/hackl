@@ -355,23 +355,27 @@ func (s *Server) update(sessionID string, u map[string]any) {
 	s.conn.Notify("session/update", map[string]any{"sessionId": sessionID, "update": u})
 }
 
+// hacklPrompt is what an editor that keeps the conversation itself sends
+// with a prompt: the history, its own context, basket and backend.
+type hacklPrompt struct {
+	Mode              string          `json:"mode"`
+	History           []chat.Message  `json:"history"`
+	Context           string          `json:"context"`
+	Targets           []prompt.Target `json:"targets"`
+	CreateAnnotations bool            `json:"createAnnotations"`
+	MaxToolCalls      int             `json:"maxToolCalls"`
+	Backend           *struct {
+		Kind  string `json:"kind"`
+		Model string `json:"model"`
+	} `json:"backend"`
+}
+
 func (s *Server) prompt(ctx context.Context, params json.RawMessage) (any, error) {
 	var p struct {
 		SessionID string           `json:"sessionId"`
 		Prompt    []map[string]any `json:"prompt"`
 		Meta      struct {
-			Hackl *struct {
-				Mode              string          `json:"mode"`
-				History           []chat.Message  `json:"history"`
-				Context           string          `json:"context"`
-				Targets           []prompt.Target `json:"targets"`
-				CreateAnnotations bool            `json:"createAnnotations"`
-				MaxToolCalls      int             `json:"maxToolCalls"`
-				Backend           *struct {
-					Kind  string `json:"kind"`
-					Model string `json:"model"`
-				} `json:"backend"`
-			} `json:"hackl"`
+			Hackl *hacklPrompt `json:"hackl"`
 		} `json:"_meta"`
 	}
 	if json.Unmarshal(params, &p) != nil {
@@ -392,67 +396,21 @@ func (s *Server) prompt(ctx context.Context, params json.RawMessage) (any, error
 	}
 	turnCtx, cancel := context.WithCancel(ctx)
 	ss.cancel = cancel
-	mode, history := ss.mode, append([]chat.Message(nil), ss.history...)
+	in := agent.TurnInput{Prompt: text, Context: extra, Mode: ss.mode, History: append([]chat.Message(nil), ss.history...), Images: images}
 	ss.mu.Unlock()
-	in := agent.TurnInput{Prompt: text, Context: extra, Mode: mode, History: history, Images: images}
-	// An editor that keeps the conversation itself sends it, with its own
-	// context, basket and backend.
-	own := p.Meta.Hackl
-	if own != nil {
-		in.History, in.Targets, in.CreateAnnotations, in.MaxToolCalls = own.History, own.Targets, own.CreateAnnotations, own.MaxToolCalls
-		if own.Mode != "" {
-			in.Mode = prompt.ParseMode(own.Mode)
-		}
-		in.Context = strings.TrimSpace(own.Context + "\n\n" + extra)
-		if b := own.Backend; b != nil && (b.Kind == "codex") != ss.open.Codex || b != nil && b.Model != ss.open.Model {
-			next := ss.open
-			next.Codex, next.Model = b.Kind == "codex", b.Model
-			a, err := s.openApp(ctx, p.SessionID, next)
-			if err != nil {
-				return nil, err
-			}
-			ss.mu.Lock()
-			ss.app.Close()
-			ss.app, ss.open = a, next
-			ss.mu.Unlock()
-		}
-	}
 	defer func() {
 		ss.mu.Lock()
 		ss.cancel = nil
 		ss.mu.Unlock()
 		cancel()
 	}()
-	root := ss.app.Session.Root
-	ans, err := ss.app.Session.Turn(turnCtx, in, func(e agent.Event) {
-		switch e.Type {
-		case agent.EvPhase, agent.EvTokenBudget, agent.EvUsage:
-			s.conn.Notify("_hackl/event", map[string]any{"sessionId": p.SessionID, "event": e})
-		case agent.EvDelta:
-			kind := "agent_message_chunk"
-			if e.Channel == "reasoning" {
-				kind = "agent_thought_chunk"
-			}
-			s.update(p.SessionID, map[string]any{"sessionUpdate": kind, "content": map[string]any{"type": "text", "text": e.Text}})
-		case agent.EvToolCall:
-			u := map[string]any{"sessionUpdate": "tool_call", "toolCallId": e.ID, "title": strings.TrimSpace(e.Name + " " + e.Args),
-				"name": e.Name, "kind": kindOf(e.Name), "status": "in_progress", "rawInput": e.Input}
-			if p, ok := e.Input["path"].(string); ok && p != "" {
-				if !filepath.IsAbs(p) {
-					p = filepath.Join(root, p)
-				}
-				u["locations"] = []any{map[string]any{"path": p}}
-			}
-			s.update(p.SessionID, u)
-		case agent.EvToolResult:
-			status := "completed"
-			if !e.OK {
-				status = "failed"
-			}
-			s.update(p.SessionID, map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": e.ID, "status": status,
-				"content": []any{map[string]any{"type": "content", "content": map[string]any{"type": "text", "text": e.Output}}}})
+	own := p.Meta.Hackl
+	if own != nil {
+		if err := s.adopt(ctx, ss, own, &in); err != nil {
+			return nil, err
 		}
-	})
+	}
+	ans, err := ss.app.Session.Turn(turnCtx, in, s.forward(p.SessionID, ss.app.Session.Root))
 	if turnCtx.Err() != nil && ctx.Err() == nil {
 		return map[string]any{"stopReason": "cancelled"}, nil
 	}
@@ -467,6 +425,64 @@ func (s *Server) prompt(ctx context.Context, params json.RawMessage) (any, error
 	}
 	return map[string]any{"stopReason": "end_turn", "_meta": map[string]any{"hackl": map[string]any{
 		"content": ans.Content, "reasoning": ans.Reasoning, "transcript": ans.Transcript, "model": ss.app.Model, "endpoint": ss.app.Endpoint}}}, nil
+}
+
+// adopt applies an editor's own conversation to the turn and switches the
+// backend when the editor picked another one.
+func (s *Server) adopt(ctx context.Context, ss *session, own *hacklPrompt, in *agent.TurnInput) error {
+	in.History, in.Targets, in.CreateAnnotations, in.MaxToolCalls = own.History, own.Targets, own.CreateAnnotations, own.MaxToolCalls
+	if own.Mode != "" {
+		in.Mode = prompt.ParseMode(own.Mode)
+	}
+	in.Context = strings.TrimSpace(own.Context + "\n\n" + in.Context)
+	b := own.Backend
+	if b == nil || ((b.Kind == "codex") == ss.open.Codex && b.Model == ss.open.Model) {
+		return nil
+	}
+	next := ss.open
+	next.Codex, next.Model = b.Kind == "codex", b.Model
+	a, err := s.openApp(ctx, ss.id, next)
+	if err != nil {
+		return err
+	}
+	ss.mu.Lock()
+	ss.app.Close()
+	ss.app, ss.open = a, next
+	ss.mu.Unlock()
+	return nil
+}
+
+// forward turns agent events into session/update notifications.
+func (s *Server) forward(sessionID, root string) func(agent.Event) {
+	return func(e agent.Event) {
+		switch e.Type {
+		case agent.EvPhase, agent.EvTokenBudget, agent.EvUsage:
+			s.conn.Notify("_hackl/event", map[string]any{"sessionId": sessionID, "event": e})
+		case agent.EvDelta:
+			kind := "agent_message_chunk"
+			if e.Channel == "reasoning" {
+				kind = "agent_thought_chunk"
+			}
+			s.update(sessionID, map[string]any{"sessionUpdate": kind, "content": map[string]any{"type": "text", "text": e.Text}})
+		case agent.EvToolCall:
+			u := map[string]any{"sessionUpdate": "tool_call", "toolCallId": e.ID, "title": strings.TrimSpace(e.Name + " " + e.Args),
+				"name": e.Name, "kind": kindOf(e.Name), "status": "in_progress", "rawInput": e.Input}
+			if p, ok := e.Input["path"].(string); ok && p != "" {
+				if !filepath.IsAbs(p) {
+					p = filepath.Join(root, p)
+				}
+				u["locations"] = []any{map[string]any{"path": p}}
+			}
+			s.update(sessionID, u)
+		case agent.EvToolResult:
+			status := "completed"
+			if !e.OK {
+				status = "failed"
+			}
+			s.update(sessionID, map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": e.ID, "status": status,
+				"content": []any{map[string]any{"type": "content", "content": map[string]any{"type": "text", "text": e.Output}}}})
+		}
+	}
 }
 
 // blocks turns prompt content into text, images and editor context.

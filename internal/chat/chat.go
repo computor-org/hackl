@@ -353,105 +353,115 @@ func callID(id string, i int) string {
 	return fmt.Sprintf("call_%d", i)
 }
 
-// readStream reads server-sent events. Tool call fragments arrive by index
-// and are joined.
-func readStream(r io.Reader, onDelta func(DeltaKind, string) error) (Completion, error) {
-	var c Completion
-	var content, reasoning strings.Builder
-	calls := map[int]*ToolCall{}
-	finish := func(err error) (Completion, error) {
-		c.Content, c.Reasoning = content.String(), reasoning.String()
-		idx := make([]int, 0, len(calls))
-		for i := range calls {
-			idx = append(idx, i)
-		}
-		sort.Ints(idx)
-		for _, i := range idx {
-			call := *calls[i]
-			call.ID = callID(call.ID, i)
-			c.ToolCalls = append(c.ToolCalls, call)
-		}
-		return c, err
+// stream joins server-sent chunks; tool call fragments arrive by index.
+type stream struct {
+	c                  Completion
+	content, reasoning strings.Builder
+	calls              map[int]*ToolCall
+	onDelta            func(DeltaKind, string) error
+}
+
+func (st *stream) finish(err error) (Completion, error) {
+	st.c.Content, st.c.Reasoning = st.content.String(), st.reasoning.String()
+	idx := make([]int, 0, len(st.calls))
+	for i := range st.calls {
+		idx = append(idx, i)
 	}
+	sort.Ints(idx)
+	for _, i := range idx {
+		call := *st.calls[i]
+		call.ID = callID(call.ID, i)
+		st.c.ToolCalls = append(st.c.ToolCalls, call)
+	}
+	return st.c, err
+}
+
+type streamChunk struct {
+	Model   string `json:"model"`
+	Choices []struct {
+		FinishReason string `json:"finish_reason"`
+		Delta        struct {
+			Content          string     `json:"content"`
+			ReasoningContent string     `json:"reasoning_content"`
+			Reasoning        string     `json:"reasoning"`
+			ToolCalls        []wireCall `json:"tool_calls"`
+		} `json:"delta"`
+	} `json:"choices"`
+	Usage *wireUsage `json:"usage"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// apply adds one event's data; an error from onDelta ends the stream.
+func (st *stream) apply(data string) error {
+	d := strings.TrimSpace(data)
+	if d == "" || d == "[DONE]" {
+		return nil
+	}
+	var chunk streamChunk
+	if err := json.Unmarshal([]byte(d), &chunk); err != nil {
+		return fmt.Errorf("Bad stream chunk: %w", err)
+	}
+	if chunk.Error != nil {
+		return fmt.Errorf("The server ended the stream: %s", chunk.Error.Message)
+	}
+	if chunk.Model != "" {
+		st.c.Model = chunk.Model
+	}
+	if chunk.Usage != nil {
+		st.c.Usage = chunk.Usage.usage()
+	}
+	if len(chunk.Choices) == 0 {
+		return nil
+	}
+	ch := chunk.Choices[0]
+	if ch.FinishReason != "" {
+		st.c.FinishReason = ch.FinishReason
+	}
+	for i, w := range ch.Delta.ToolCalls {
+		index := i
+		if w.Index != nil {
+			index = *w.Index
+		}
+		call := st.calls[index]
+		if call == nil {
+			call = &ToolCall{}
+			st.calls[index] = call
+		}
+		if w.ID != "" {
+			call.ID = w.ID
+		}
+		call.Name += w.Function.Name
+		call.Arguments += w.Function.Arguments
+	}
+	if t := ch.Delta.ReasoningContent + ch.Delta.Reasoning; t != "" {
+		st.reasoning.WriteString(t)
+		if err := st.onDelta(Reasoning, t); err != nil {
+			return err
+		}
+	}
+	if t := ch.Delta.Content; t != "" {
+		st.content.WriteString(t)
+		return st.onDelta(Answer, t)
+	}
+	return nil
+}
+
+// readStream reads server-sent events: data lines up to a blank line form
+// one event.
+func readStream(r io.Reader, onDelta func(DeltaKind, string) error) (Completion, error) {
+	st := &stream{calls: map[int]*ToolCall{}, onDelta: onDelta}
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
 	var data strings.Builder
-	flush := func() error {
-		d := strings.TrimSpace(data.String())
-		data.Reset()
-		if d == "" || d == "[DONE]" {
-			return nil
-		}
-		var chunk struct {
-			Model   string `json:"model"`
-			Choices []struct {
-				FinishReason string `json:"finish_reason"`
-				Delta        struct {
-					Content          string     `json:"content"`
-					ReasoningContent string     `json:"reasoning_content"`
-					Reasoning        string     `json:"reasoning"`
-					ToolCalls        []wireCall `json:"tool_calls"`
-				} `json:"delta"`
-			} `json:"choices"`
-			Usage *wireUsage `json:"usage"`
-			Error *struct {
-				Message string `json:"message"`
-			} `json:"error"`
-		}
-		if err := json.Unmarshal([]byte(d), &chunk); err != nil {
-			return fmt.Errorf("Bad stream chunk: %w", err)
-		}
-		if chunk.Error != nil {
-			return fmt.Errorf("The server ended the stream: %s", chunk.Error.Message)
-		}
-		if chunk.Model != "" {
-			c.Model = chunk.Model
-		}
-		if chunk.Usage != nil {
-			c.Usage = chunk.Usage.usage()
-		}
-		if len(chunk.Choices) == 0 {
-			return nil
-		}
-		ch := chunk.Choices[0]
-		if ch.FinishReason != "" {
-			c.FinishReason = ch.FinishReason
-		}
-		for i, w := range ch.Delta.ToolCalls {
-			index := i
-			if w.Index != nil {
-				index = *w.Index
-			}
-			call := calls[index]
-			if call == nil {
-				call = &ToolCall{}
-				calls[index] = call
-			}
-			if w.ID != "" {
-				call.ID = w.ID
-			}
-			call.Name += w.Function.Name
-			call.Arguments += w.Function.Arguments
-		}
-		if t := ch.Delta.ReasoningContent + ch.Delta.Reasoning; t != "" {
-			reasoning.WriteString(t)
-			if err := onDelta(Reasoning, t); err != nil {
-				return err
-			}
-		}
-		if t := ch.Delta.Content; t != "" {
-			content.WriteString(t)
-			if err := onDelta(Answer, t); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
 	for scanner.Scan() {
 		line := strings.TrimRight(scanner.Text(), "\r")
 		if line == "" {
-			if err := flush(); err != nil {
-				return finish(err)
+			err := st.apply(data.String())
+			data.Reset()
+			if err != nil {
+				return st.finish(err)
 			}
 			continue
 		}
@@ -462,11 +472,8 @@ func readStream(r io.Reader, onDelta func(DeltaKind, string) error) (Completion,
 			data.WriteString(strings.TrimPrefix(v, " "))
 		}
 	}
-	if err := flush(); err != nil {
-		return finish(err)
+	if err := st.apply(data.String()); err != nil {
+		return st.finish(err)
 	}
-	if err := scanner.Err(); err != nil {
-		return finish(err)
-	}
-	return finish(nil)
+	return st.finish(scanner.Err())
 }

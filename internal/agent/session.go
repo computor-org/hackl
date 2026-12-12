@@ -99,159 +99,17 @@ func (s *Session) Turn(ctx context.Context, in TurnInput, emit func(Event)) (Ans
 	if s.git == nil {
 		s.git = tools.NewGitGate()
 	}
-	perm := prompt.PermissionsFor(in.Mode)
-	home, _ := os.UserHomeDir()
-	skills := prompt.DiscoverSkills(prompt.SkillDirs(s.Root, home))
-	ws := tools.NewWorkspace(s.Root)
-	ws.FS = s.FS
-	cmds := &tools.Commands{Root: ws.Root, Sandbox: s.Settings.Sandbox, Host: sandbox.Local(), Yolo: perm.Yolo, Audit: s.Audit, Ask: s.Ask, Git: s.git}
-	cp := checkpoint.New(ws.Root, in.Prompt)
-	maxChars := s.Settings.MaxFileChars
-	if maxChars <= 0 {
-		maxChars = 24000
-	}
-	ask := func(ctx context.Context, r tools.ApprovalRequest) tools.Approval {
-		if s.Ask == nil {
-			return tools.Approval{}
-		}
-		return s.Ask(ctx, r)
-	}
-
-	var listing string
-	if (in.Mode == prompt.Work || in.Mode == prompt.Agent || in.Mode == prompt.Yolo) && IsOrientationPrompt(in.Prompt) {
-		emit(Event{Type: EvPhase, Text: "Inspecting workspace files..."})
-		if r := ws.SearchFiles(ctx, tools.SearchFilesRequest{Glob: "**/*", MaxResults: 50}); r.OK {
-			listing = r.Content
-		}
-	}
-
-	run := func(ctx context.Context, c tools.Call) tools.Result {
-		if bad, ok := c.Args["_invalid"].(string); ok {
-			return tools.Fail("The arguments of %s are not valid JSON: %.200s", c.Name, bad)
-		}
-		if unknown, ok := c.Args["_unknown"].(string); ok {
-			return tools.Fail("Unknown tool: %s.", unknown)
-		}
-		switch c.Name {
-		case tools.ReadFile:
-			r, err := tools.DecodeReadFile(c.Args)
-			if err != nil {
-				return tools.Fail("%s", err)
-			}
-			res := ws.ReadFile(ctx, r, maxChars)
-			if len(res.Images) > 0 && s.Settings.Vision != nil && !*s.Settings.Vision {
-				return tools.Fail("This model cannot see images. Load a multimodal model (with its projector) to read them.")
-			}
-			return res
-		case tools.SearchFiles:
-			r, err := tools.DecodeSearchFiles(c.Args)
-			if err != nil {
-				return tools.Fail("%s", err)
-			}
-			if listing != "" && r.Query == "" {
-				lines := strings.Split(listing, "\n")
-				if r.MaxResults > 0 && r.MaxResults < len(lines) {
-					lines = lines[:r.MaxResults]
-				}
-				return tools.Result{OK: true, Content: strings.Join(lines, "\n")}
-			}
-			return ws.SearchFiles(ctx, r)
-		case tools.ReadSkill:
-			r, err := tools.DecodeReadSkill(c.Args)
-			if err != nil {
-				return tools.Fail("%s", err)
-			}
-			text, err := prompt.ReadSkill(skills, r.Skill, r.File)
-			if err != nil {
-				return tools.Fail("%s", err)
-			}
-			return tools.Result{OK: true, Content: text}
-		case tools.ReplaceText, tools.CreateFile:
-			if !perm.Edits {
-				return tools.Fail("%s is only available in Edit, Work, Agent and Yolo mode.", c.Name)
-			}
-			if res := s.git.Check(ctx, ws.Root, ask); !res.OK {
-				return res
-			}
-			cp.BeforeChange()
-			if c.Name == tools.ReplaceText {
-				r, err := tools.DecodeReplaceText(c.Args)
-				if err != nil {
-					return tools.Fail("%s", err)
-				}
-				return ws.ReplaceText(ctx, r)
-			}
-			r, err := tools.DecodeCreateFile(c.Args)
-			if err != nil {
-				return tools.Fail("%s", err)
-			}
-			return ws.CreateFile(ctx, r)
-		case tools.RunCommand:
-			if !perm.Commands {
-				return tools.Fail("run_command is only available in Agent and Yolo mode.")
-			}
-			r, err := tools.DecodeRunCommand(c.Args)
-			if err != nil {
-				return tools.Fail("%s", err)
-			}
-			cp.BeforeChange()
-			return cmds.Run(ctx, r)
-		}
-		if s.MCP.Has(c.Name) {
-			return s.callMCP(ctx, c, ask)
-		}
-		return tools.Fail("Unknown tool: %s.", c.Name)
-	}
-
-	native := s.Settings.Native
-	var catalog []string
-	if sc := prompt.SkillCatalog(skills, native); sc != "" {
-		catalog = append(catalog, sc)
-	}
-	if !native {
-		if mc := s.MCP.Catalog(); mc != "" {
-			catalog = append(catalog, mc)
-		}
-	}
-	images := in.Images
-	if s.Settings.Vision != nil && !*s.Settings.Vision {
-		images = nil
-	}
-	env := prompt.Environment(in.Mode, ws.Root, s.Settings.Sandbox, time.Now())
-	pin := prompt.Input{Prompt: in.Prompt, Context: s.context(in.Context, ws.Root, listing, home), Mode: in.Mode, Native: native,
-		History: in.History, Targets: in.Targets, CreateAnnotations: in.CreateAnnotations,
-		Catalog: strings.Join(catalog, "\n"), Environment: env, Images: images}
-	msgs := prompt.Messages(pin)
-	textIn := pin
-	textIn.Native = false
-	textCatalog := []string{prompt.SkillCatalog(skills, false), s.MCP.Catalog()}
-	textIn.Catalog = strings.TrimSpace(strings.Join(textCatalog, "\n"))
-	textSystem := prompt.Messages(textIn)[0].Content
-
+	t := s.newTurn(ctx, in, emit)
+	msgs, textSystem := s.messages(in, t)
 	tokens := EstimateTokens(msgs)
 	emit(Event{Type: EvTokenBudget, InputTokens: tokens, MaxContextTokens: s.Settings.ContextTokens})
 	emit(Event{Type: EvPhase, Text: fmt.Sprintf("Prompt ready · ~%d / %d tokens", tokens, s.Settings.ContextTokens)})
-
-	specs := tools.Specs(perm.Edits, perm.Commands, perm.Yolo, len(skills) > 0)
-	specs = append(specs, s.MCP.Specs()...)
-	known := func(name string) bool {
-		switch name {
-		case tools.ReadFile, tools.SearchFiles:
-			return true
-		case tools.ReplaceText, tools.CreateFile:
-			return perm.Edits
-		case tools.RunCommand:
-			return perm.Commands
-		case tools.ReadSkill:
-			return len(skills) > 0
-		}
-		return s.MCP.Has(name)
-	}
 	maxCalls := in.MaxToolCalls
 	if maxCalls <= 0 {
 		maxCalls = DefaultMaxToolCalls
 	}
-	loop := &Loop{Backend: s.Backend, Native: native, Specs: specs, Known: known, Run: run, MaxToolCalls: maxCalls,
+	specs := append(tools.Specs(t.perm.Edits, t.perm.Commands, t.perm.Yolo, len(t.skills) > 0), s.MCP.Specs()...)
+	loop := &Loop{Backend: s.Backend, Native: s.Settings.Native, Specs: specs, Known: t.known, Run: t.run, MaxToolCalls: maxCalls,
 		ContextTokens: s.Settings.ContextTokens, Emit: emit, TextSystem: textSystem,
 		NativeFailed: func(error) { s.Settings.Native = false }}
 	a, err := loop.Turn(ctx, msgs)
@@ -263,6 +121,177 @@ func (s *Session) Turn(ctx context.Context, in TurnInput, emit func(Event)) (Ans
 	}
 	emit(Event{Type: EvDone, Content: a.Content, Reasoning: a.Reasoning})
 	return a, nil
+}
+
+// turn holds what one turn's tools work with.
+type turn struct {
+	s        *Session
+	perm     prompt.Permissions
+	skills   []prompt.Skill
+	ws       *tools.Workspace
+	cmds     *tools.Commands
+	cp       *checkpoint.Store
+	maxChars int
+	// listing answers an empty search, collected up front for questions about
+	// the workspace itself.
+	listing string
+	home    string
+}
+
+func (s *Session) newTurn(ctx context.Context, in TurnInput, emit func(Event)) *turn {
+	home, _ := os.UserHomeDir()
+	t := &turn{s: s, perm: prompt.PermissionsFor(in.Mode), home: home, maxChars: s.Settings.MaxFileChars}
+	t.skills = prompt.DiscoverSkills(prompt.SkillDirs(s.Root, home))
+	t.ws = tools.NewWorkspace(s.Root)
+	t.ws.FS = s.FS
+	t.cmds = &tools.Commands{Root: t.ws.Root, Sandbox: s.Settings.Sandbox, Host: sandbox.Local(), Yolo: t.perm.Yolo, Audit: s.Audit, Ask: s.Ask, Git: s.git}
+	t.cp = checkpoint.New(t.ws.Root, in.Prompt)
+	if t.maxChars <= 0 {
+		t.maxChars = 24000
+	}
+	if (in.Mode == prompt.Work || in.Mode == prompt.Agent || in.Mode == prompt.Yolo) && IsOrientationPrompt(in.Prompt) {
+		emit(Event{Type: EvPhase, Text: "Inspecting workspace files..."})
+		if r := t.ws.SearchFiles(ctx, tools.SearchFilesRequest{Glob: "**/*", MaxResults: 50}); r.OK {
+			t.listing = r.Content
+		}
+	}
+	return t
+}
+
+func (t *turn) ask(ctx context.Context, r tools.ApprovalRequest) tools.Approval {
+	if t.s.Ask == nil {
+		return tools.Approval{}
+	}
+	return t.s.Ask(ctx, r)
+}
+
+func (t *turn) known(name string) bool {
+	switch name {
+	case tools.ReadFile, tools.SearchFiles:
+		return true
+	case tools.ReplaceText, tools.CreateFile:
+		return t.perm.Edits
+	case tools.RunCommand:
+		return t.perm.Commands
+	case tools.ReadSkill:
+		return len(t.skills) > 0
+	}
+	return t.s.MCP.Has(name)
+}
+
+// run dispatches one call to its tool.
+func (t *turn) run(ctx context.Context, c tools.Call) tools.Result {
+	if bad, ok := c.Args["_invalid"].(string); ok {
+		return tools.Fail("The arguments of %s are not valid JSON: %.200s", c.Name, bad)
+	}
+	if unknown, ok := c.Args["_unknown"].(string); ok {
+		return tools.Fail("Unknown tool: %s.", unknown)
+	}
+	switch c.Name {
+	case tools.ReadFile:
+		return t.readFile(ctx, c)
+	case tools.SearchFiles:
+		return t.search(ctx, c)
+	case tools.ReadSkill:
+		r, err := tools.DecodeReadSkill(c.Args)
+		if err != nil {
+			return tools.Fail("%s", err)
+		}
+		text, err := prompt.ReadSkill(t.skills, r.Skill, r.File)
+		if err != nil {
+			return tools.Fail("%s", err)
+		}
+		return tools.Result{OK: true, Content: text}
+	case tools.ReplaceText, tools.CreateFile:
+		return t.edit(ctx, c)
+	case tools.RunCommand:
+		if !t.perm.Commands {
+			return tools.Fail("run_command is only available in Agent and Yolo mode.")
+		}
+		r, err := tools.DecodeRunCommand(c.Args)
+		if err != nil {
+			return tools.Fail("%s", err)
+		}
+		t.cp.BeforeChange()
+		return t.cmds.Run(ctx, r)
+	}
+	if t.s.MCP.Has(c.Name) {
+		return t.s.callMCP(ctx, c, t.ask)
+	}
+	return tools.Fail("Unknown tool: %s.", c.Name)
+}
+
+func (t *turn) readFile(ctx context.Context, c tools.Call) tools.Result {
+	r, err := tools.DecodeReadFile(c.Args)
+	if err != nil {
+		return tools.Fail("%s", err)
+	}
+	res := t.ws.ReadFile(ctx, r, t.maxChars)
+	if len(res.Images) > 0 && t.s.Settings.Vision != nil && !*t.s.Settings.Vision {
+		return tools.Fail("This model cannot see images. Load a multimodal model (with its projector) to read them.")
+	}
+	return res
+}
+
+func (t *turn) search(ctx context.Context, c tools.Call) tools.Result {
+	r, err := tools.DecodeSearchFiles(c.Args)
+	if err != nil {
+		return tools.Fail("%s", err)
+	}
+	if t.listing != "" && r.Query == "" {
+		lines := strings.Split(t.listing, "\n")
+		if r.MaxResults > 0 && r.MaxResults < len(lines) {
+			lines = lines[:r.MaxResults]
+		}
+		return tools.Result{OK: true, Content: strings.Join(lines, "\n")}
+	}
+	return t.ws.SearchFiles(ctx, r)
+}
+
+func (t *turn) edit(ctx context.Context, c tools.Call) tools.Result {
+	if !t.perm.Edits {
+		return tools.Fail("%s is only available in Edit, Work, Agent and Yolo mode.", c.Name)
+	}
+	if res := t.s.git.Check(ctx, t.ws.Root, t.ask); !res.OK {
+		return res
+	}
+	t.cp.BeforeChange()
+	if c.Name == tools.ReplaceText {
+		r, err := tools.DecodeReplaceText(c.Args)
+		if err != nil {
+			return tools.Fail("%s", err)
+		}
+		return t.ws.ReplaceText(ctx, r)
+	}
+	r, err := tools.DecodeCreateFile(c.Args)
+	if err != nil {
+		return tools.Fail("%s", err)
+	}
+	return t.ws.CreateFile(ctx, r)
+}
+
+// messages builds the first request, and the system prompt for the text
+// protocol in case the server refuses tool schemas.
+func (s *Session) messages(in TurnInput, t *turn) ([]chat.Message, string) {
+	native := s.Settings.Native
+	images := in.Images
+	if s.Settings.Vision != nil && !*s.Settings.Vision {
+		images = nil
+	}
+	pin := prompt.Input{Prompt: in.Prompt, Context: s.context(in.Context, t.ws.Root, t.listing, t.home), Mode: in.Mode, Native: native,
+		History: in.History, Targets: in.Targets, CreateAnnotations: in.CreateAnnotations,
+		Environment: prompt.Environment(in.Mode, t.ws.Root, s.Settings.Sandbox, time.Now()), Images: images}
+	catalog := func(native bool) string {
+		parts := []string{prompt.SkillCatalog(t.skills, native)}
+		if !native {
+			parts = append(parts, s.MCP.Catalog())
+		}
+		return strings.TrimSpace(strings.Join(parts, "\n"))
+	}
+	pin.Catalog = catalog(native)
+	textIn := pin
+	textIn.Native, textIn.Catalog = false, catalog(false)
+	return prompt.Messages(pin), prompt.Messages(textIn)[0].Content
 }
 
 func (s *Session) context(editor, root, listing, home string) string {

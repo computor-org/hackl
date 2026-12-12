@@ -23,49 +23,58 @@ func Models(a Args) (int, error) {
 	ctx := context.Background()
 	m := &engine.Manager{}
 	if a.ModelsInstall == "" && a.ModelsRemove == "" {
-		active := engine.QuerySession(ctx)
-		rec := m.Recommend()
-		selected := m.Config().Model
-		for _, e := range m.Models() {
-			var flags []string
-			if e.Present {
-				flags = append(flags, "installed")
-			} else {
-				flags = append(flags, "missing")
-			}
-			if e.Alias == rec.Primary.Alias {
-				flags = append(flags, "recommended")
-			}
-			if e.Alias == selected {
-				flags = append(flags, "selected")
-			}
-			if active != nil && e.Alias == active.Alias {
-				flags = append(flags, "active")
-			}
-			size := fmt.Sprintf("~%g GiB", e.ApproxSizeGB)
-			if e.SizeBytes > 0 {
-				size = formatBytes(e.SizeBytes)
-			}
-			if !e.Present && e.DownloadGB > 0 {
-				flags = append(flags, fmt.Sprintf("%g GiB download, n-gram table stays on SSD", e.DownloadGB))
-			}
-			fmt.Printf("%-30s %10s  %s\n", e.Alias, size, strings.Join(flags, ", "))
-		}
-		d := m.Doctor(ctx)
-		c := m.Config()
-		runtime, workflow := c.Runtime, c.Workflow
-		if runtime == "" {
-			runtime = "llama.cpp"
-		}
-		if workflow == "" {
-			workflow = "agentic"
-		}
-		fmt.Printf("\nrecommended for ~%g GiB, %s runtime, %s workflow: %s\n", d.Recommendation.BudgetGB, runtime, workflow, rec.Primary.Alias)
-		for _, n := range d.Notes {
-			fmt.Println("- " + n)
-		}
+		listModels(ctx, m)
 		return 0, nil
 	}
+	return changeModel(ctx, m, a)
+}
+
+func listModels(ctx context.Context, m *engine.Manager) {
+	active := engine.QuerySession(ctx)
+	rec := m.Recommend()
+	selected := m.Config().Model
+	for _, e := range m.Models() {
+		var flags []string
+		if e.Present {
+			flags = append(flags, "installed")
+		} else {
+			flags = append(flags, "missing")
+		}
+		if e.Alias == rec.Primary.Alias {
+			flags = append(flags, "recommended")
+		}
+		if e.Alias == selected {
+			flags = append(flags, "selected")
+		}
+		if active != nil && e.Alias == active.Alias {
+			flags = append(flags, "active")
+		}
+		size := fmt.Sprintf("~%g GiB", e.ApproxSizeGB)
+		if e.SizeBytes > 0 {
+			size = formatBytes(e.SizeBytes)
+		}
+		if !e.Present && e.DownloadGB > 0 {
+			flags = append(flags, fmt.Sprintf("%g GiB download, n-gram table stays on SSD", e.DownloadGB))
+		}
+		fmt.Printf("%-30s %10s  %s\n", e.Alias, size, strings.Join(flags, ", "))
+	}
+	d := m.Doctor(ctx)
+	c := m.Config()
+	runtime, workflow := c.Runtime, c.Workflow
+	if runtime == "" {
+		runtime = "llama.cpp"
+	}
+	if workflow == "" {
+		workflow = "agentic"
+	}
+	fmt.Printf("\nrecommended for ~%g GiB, %s runtime, %s workflow: %s\n", d.Recommendation.BudgetGB, runtime, workflow, rec.Primary.Alias)
+	for _, n := range d.Notes {
+		fmt.Println("- " + n)
+	}
+}
+
+// changeModel installs or removes one model.
+func changeModel(ctx context.Context, m *engine.Manager, a Args) (int, error) {
 	alias := a.ModelsInstall
 	if alias == "" {
 		alias = a.ModelsRemove
@@ -95,6 +104,10 @@ func Models(a Args) (int, error) {
 		}
 		return 0, nil
 	}
+	return removeModel(ctx, m, alias, entry, a.Yes)
+}
+
+func removeModel(ctx context.Context, m *engine.Manager, alias string, entry *engine.ModelEntry, yes bool) (int, error) {
 	if !entry.Present {
 		return 1, fmt.Errorf("%s is not installed", alias)
 	}
@@ -113,7 +126,7 @@ func Models(a Args) (int, error) {
 			return 1, fmt.Errorf("cannot remove %s while it is active", alias)
 		}
 	}
-	if !a.Yes {
+	if !yes {
 		if !isTerminal(os.Stdin) || !isTerminal(os.Stdout) {
 			return 1, fmt.Errorf("model removal requires --yes when input is not a terminal")
 		}

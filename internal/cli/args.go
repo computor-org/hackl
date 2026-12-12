@@ -43,8 +43,71 @@ func argErr(f string, a ...any) error { return ArgError{fmt.Sprintf(f, a...)} }
 
 var (
 	modes     = map[string]bool{"ask": true, "edit": true, "work": true, "agent": true, "yolo": true}
-	valueFlag = map[string]bool{"--mode": true, "--model": true, "--endpoint": true, "--api-key": true, "--cwd": true, "--commit": true, "--mcp": true, "--max-tool-calls": true}
 	sessionID = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}-[0-9a-f]{6}$`)
+)
+
+var (
+	boolFlags = map[string]func(*Args){
+		"-h": func(a *Args) { a.Help = true }, "--help": func(a *Args) { a.Help = true },
+		"-v": func(a *Args) { a.Version = true }, "--version": func(a *Args) { a.Version = true },
+		"--json": func(a *Args) { a.JSON = true }, "-y": func(a *Args) { a.Yes = true }, "--yes": func(a *Args) { a.Yes = true },
+		"--no-color": func(a *Args) { a.NoColor = true }, "--thinking": func(a *Args) { a.Thinking = true },
+		"--staged": func(a *Args) { a.Staged = true }, "--codex": func(a *Args) { a.Codex = true },
+		"--allow-remote": func(a *Args) { a.AllowRemote = true }, "--open": func(a *Args) { a.Open = true },
+		"--no-open": func(a *Args) { a.Open = false }, "--allow-yolo": func(a *Args) { a.AllowYolo = true },
+		"--yolo": func(a *Args) { a.Mode = "yolo" }, "-c": func(a *Args) { a.Continue = true }, "--continue": func(a *Args) { a.Continue = true },
+	}
+	stringFlags = map[string]func(*Args, string) error{
+		"--host": func(a *Args, v string) error { a.Host = v; return nil }, "--token": func(a *Args, v string) error { a.Token = v; return nil },
+		"--model": func(a *Args, v string) error { a.Model = v; return nil }, "--endpoint": func(a *Args, v string) error { a.Endpoint = v; return nil },
+		"--api-key": func(a *Args, v string) error { a.APIKey = v; return nil }, "--cwd": func(a *Args, v string) error { a.Cwd = v; return nil },
+		"--commit": func(a *Args, v string) error { a.Commit = v; return nil },
+		"--mcp":    func(a *Args, v string) error { a.MCPFilter = append(a.MCPFilter, v); return nil },
+		"--port": func(a *Args, v string) error {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 || n > 65535 {
+				return argErr("--port requires a number from 0 to 65535")
+			}
+			a.Port = n
+			return nil
+		},
+		"--mode": func(a *Args, v string) error {
+			if !modes[v] {
+				return argErr("invalid --mode '%s' (ask|edit|work|agent|yolo)", v)
+			}
+			a.Mode = v
+			return nil
+		},
+		"--sandbox": func(a *Args, v string) error {
+			if !map[string]bool{"off": true, "auto": true, "bwrap": true, "seatbelt": true, "wrapper": true}[v] {
+				return argErr("--sandbox must be off, auto, bwrap, seatbelt or wrapper")
+			}
+			a.Sandbox = v
+			return nil
+		},
+		"--workflow": func(a *Args, v string) error {
+			if v != "agentic" && v != "completion" {
+				return argErr("--workflow must be agentic or completion")
+			}
+			a.Workflow = v
+			return nil
+		},
+		"--runtime": func(a *Args, v string) error {
+			if v != "llama.cpp" && v != "omlx" {
+				return argErr("--runtime must be llama.cpp or omlx")
+			}
+			a.Runtime = v
+			return nil
+		},
+		"--max-tool-calls": func(a *Args, v string) error {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 {
+				return argErr("--max-tool-calls requires a positive integer, got '%s'", v)
+			}
+			a.MaxToolCalls = n
+			return nil
+		},
+	}
 )
 
 // Parse reads argv without the program name.
@@ -62,48 +125,11 @@ func Parse(argv []string) (Args, error) {
 			continue
 		}
 		flag, inline, hasInline := strings.Cut(tok, "=")
-		value := func() (string, error) {
-			if hasInline {
-				return inline, nil
-			}
-			if i+1 >= len(argv) {
-				return "", argErr("%s requires a value", flag)
-			}
-			i++
-			return argv[i], nil
+		if set, ok := boolFlags[flag]; ok {
+			set(&a)
+			continue
 		}
-		var v string
-		var err error
-		switch flag {
-		case "-h", "--help":
-			a.Help = true
-		case "-v", "--version":
-			a.Version = true
-		case "--json":
-			a.JSON = true
-		case "-y", "--yes":
-			a.Yes = true
-		case "--no-color":
-			a.NoColor = true
-		case "--thinking":
-			a.Thinking = true
-		case "--staged":
-			a.Staged = true
-		case "--codex":
-			a.Codex = true
-		case "--allow-remote":
-			a.AllowRemote = true
-		case "--open":
-			a.Open = true
-		case "--no-open":
-			a.Open = false
-		case "--allow-yolo":
-			a.AllowYolo = true
-		case "--yolo":
-			a.Mode = "yolo"
-		case "-c", "--continue":
-			a.Continue = true
-		case "--resume":
+		if flag == "--resume" {
 			// An id has the shape 2026-12-11-a1b2c3; anything else is the prompt.
 			switch {
 			case hasInline:
@@ -114,85 +140,28 @@ func Parse(argv []string) (Args, error) {
 			default:
 				a.Resume = "-"
 			}
-		case "--host", "--token", "--model", "--endpoint", "--api-key", "--cwd", "--commit", "--mcp":
-			if v, err = value(); err != nil {
-				return a, err
-			}
-			switch flag {
-			case "--host":
-				a.Host = v
-			case "--token":
-				a.Token = v
-			case "--model":
-				a.Model = v
-			case "--endpoint":
-				a.Endpoint = v
-			case "--api-key":
-				a.APIKey = v
-			case "--cwd":
-				a.Cwd = v
-			case "--commit":
-				a.Commit = v
-			case "--mcp":
-				a.MCPFilter = append(a.MCPFilter, v)
-			}
-		case "--port":
-			if v, err = value(); err != nil {
-				return a, err
-			}
-			n, err := strconv.Atoi(v)
-			if err != nil || n < 0 || n > 65535 {
-				return a, argErr("--port requires a number from 0 to 65535")
-			}
-			a.Port = n
-		case "--mode":
-			if v, err = value(); err != nil {
-				return a, err
-			}
-			if !modes[v] {
-				return a, argErr("invalid --mode '%s' (ask|edit|work|agent|yolo)", v)
-			}
-			a.Mode = v
-		case "--sandbox":
-			if v, err = value(); err != nil {
-				return a, err
-			}
-			if !map[string]bool{"off": true, "auto": true, "bwrap": true, "seatbelt": true, "wrapper": true}[v] {
-				return a, argErr("--sandbox must be off, auto, bwrap, seatbelt or wrapper")
-			}
-			a.Sandbox = v
-		case "--workflow":
-			if v, err = value(); err != nil {
-				return a, err
-			}
-			if v != "agentic" && v != "completion" {
-				return a, argErr("--workflow must be agentic or completion")
-			}
-			a.Workflow = v
-		case "--runtime":
-			if v, err = value(); err != nil {
-				return a, err
-			}
-			if v != "llama.cpp" && v != "omlx" {
-				return a, argErr("--runtime must be llama.cpp or omlx")
-			}
-			a.Runtime = v
-		case "--max-tool-calls":
-			if v, err = value(); err != nil {
-				return a, err
-			}
-			n, err := strconv.Atoi(v)
-			if err != nil || n < 1 {
-				return a, argErr("--max-tool-calls requires a positive integer, got '%s'", v)
-			}
-			a.MaxToolCalls = n
-		default:
-			if valueFlag[flag] {
-				return a, argErr("%s requires a value", flag)
-			}
+			continue
+		}
+		set, ok := stringFlags[flag]
+		if !ok {
 			return a, argErr("unknown option: %s", flag)
 		}
+		if !hasInline {
+			if i+1 >= len(argv) {
+				return a, argErr("%s requires a value", flag)
+			}
+			i++
+			inline = argv[i]
+		}
+		if err := set(&a, inline); err != nil {
+			return a, err
+		}
 	}
+	return command(a, positional)
+}
+
+// command reads the subcommand and the prompt from the positional words.
+func command(a Args, positional []string) (Args, error) {
 	if len(positional) > 0 {
 		switch positional[0] {
 		case "review":
