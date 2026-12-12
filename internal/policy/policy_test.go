@@ -98,7 +98,7 @@ func TestAllowedPrefixesCoverSubcommandsAndRiskyCommands(t *testing.T) {
 	}
 }
 
-func splitWords(s string) []string { return ParseShellChain(s).Commands[0] }
+func splitWords(s string) []string { return ParseChain(s, false).Commands[0] }
 
 func TestCommandLineQuotesLikeAPosixShell(t *testing.T) {
 	if got := CommandLine("python3", []string{"-c", "print(1 + 1)"}, false); got != "python3 -c 'print(1 + 1)'" {
@@ -117,7 +117,7 @@ func TestPlainChainsSplitIntoCommandsAndRedirects(t *testing.T) {
 		"gfortran a.f90 -o a || true":                     {Commands: [][]string{{"gfortran", "a.f90", "-o", "a"}, {"true"}}, Redirects: []string{}},
 	}
 	for line, want := range cases {
-		if got := ParseShellChain(line); got == nil || !reflect.DeepEqual(*got, want) {
+		if got := ParseChain(line, false); got == nil || !reflect.DeepEqual(*got, want) {
 			t.Errorf("%s: %+v", line, got)
 		}
 	}
@@ -125,7 +125,7 @@ func TestPlainChainsSplitIntoCommandsAndRedirects(t *testing.T) {
 
 func TestOpaqueLinesAreNotPlainChains(t *testing.T) {
 	for _, line := range []string{"ls $(pwd)", "echo `id`", "diff <(ls) x", "make &", "cat <<EOF", "echo $HOME", `echo "$HOME"`, "ls &&", "| ls", "echo 'open", "a\nb"} {
-		if got := ParseShellChain(line); got != nil {
+		if got := ParseChain(line, false); got != nil {
 			t.Errorf("%q parsed as %+v", line, got)
 		}
 	}
@@ -150,13 +150,17 @@ func TestChainTakesTheStrictestCommandAndCdStaysInside(t *testing.T) {
 	if r := ClassifyChain(ParseShellChain("cd src && ls"), o); r.Decision != Allow {
 		t.Errorf("cd inside: %v", r)
 	}
-	if r := ClassifyChain(ParseShellChain("cd /etc && ls"), o); !r.Risky {
+	outside := "/etc"
+	if runtime.GOOS == "windows" {
+		outside = `C:\Windows`
+	}
+	if r := ClassifyChain(ParseShellChain("cd "+outside+" && ls"), o); !r.Risky {
 		t.Errorf("cd outside: %v", r)
 	}
 	if r := ClassifyChain(ParseShellChain("cd && ls"), o); !r.Risky {
 		t.Errorf("cd home: %v", r)
 	}
-	if r := ClassifyChain(ParseShellChain("ls > /tmp/x"), o); !r.Risky || r.Prefix != "ls" {
+	if r := ClassifyChain(ParseShellChain("ls > "+outside+"/x"), o); !r.Risky || r.Prefix != "ls" {
 		t.Errorf("redirect outside: %+v", r)
 	}
 	if r := ClassifyChain(ParseShellChain("ls && git push"), o); r.Decision != Ask || r.Prefix != "git push" {
@@ -174,5 +178,19 @@ func TestApprovalsPersistInTheGlobalConfig(t *testing.T) {
 	got := AllowedPrefixes()
 	if !got["git push"] || !got["make"] || len(got) != 2 {
 		t.Errorf("%v", got)
+	}
+}
+
+func TestCmdExeChainsRefuseWhatCmdReadsDifferently(t *testing.T) {
+	if got := ParseChain(`cd C:\Windows && dir`, true); got == nil || got.Commands[0][1] != `C:\Windows` {
+		t.Errorf("%+v", got)
+	}
+	for _, line := range []string{"echo 'a & del x'", "echo %PATH%", "echo a ^& del x", "a ; b", "echo !X!"} {
+		if got := ParseChain(line, true); got != nil {
+			t.Errorf("%q parsed as %+v", line, got)
+		}
+	}
+	if got := ParseChain(`echo "a b" | findstr a`, true); got == nil || got.Commands[0][1] != "a b" {
+		t.Errorf("%+v", got)
 	}
 }

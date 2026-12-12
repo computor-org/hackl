@@ -521,8 +521,14 @@ func displayPath(uri, root string) string {
 	if err != nil || u.Scheme != "file" {
 		return uri
 	}
-	if rel, err := filepath.Rel(root, u.Path); err == nil && !strings.HasPrefix(rel, "..") {
-		return rel
+	p := u.Path
+	// file:///C:/x is the Windows path C:/x.
+	if len(p) > 2 && p[0] == '/' && p[2] == ':' {
+		p = p[1:]
 	}
-	return u.Path
+	p = filepath.FromSlash(p)
+	if rel, err := filepath.Rel(root, p); err == nil && !strings.HasPrefix(rel, "..") {
+		return filepath.ToSlash(rel)
+	}
+	return filepath.ToSlash(p)
 }

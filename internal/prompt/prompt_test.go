@@ -77,7 +77,7 @@ func TestInstructionsFromUserAndRepositoryNearestLast(t *testing.T) {
 	for _, f := range files {
 		texts = append(texts, f.Text)
 	}
-	if strings.Join(texts, ",") != "user rule,repo rule,pkg rule" || !strings.Contains(files[0].Label, "~/.codex/AGENTS.md") {
+	if strings.Join(texts, ",") != "user rule,repo rule,pkg rule" || !strings.Contains(filepath.ToSlash(files[0].Label), "~/.codex/AGENTS.md") {
 		t.Errorf("%+v", files)
 	}
 }

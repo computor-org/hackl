@@ -85,14 +85,18 @@ const maxSocketPath = 100
 // SessionEndpoint is the lease coordinator's Unix socket. Windows 10 and
 // later support Unix sockets too, so one form serves every platform. A state
 // folder too deep for a socket path moves the socket to a per-user folder in
-// /tmp.
+// /tmp (the temp folder on Windows).
 func SessionEndpoint() string {
 	p := StateFile(EngineSession)
-	if len(p) <= maxSocketPath || runtime.GOOS == "windows" {
+	if len(p) <= maxSocketPath {
 		return p
 	}
 	sum := sha256.Sum256([]byte(p))
-	dir := filepath.Join("/tmp", fmt.Sprintf("hackl-%d-%x", os.Getuid(), sum[:4]))
+	base := "/tmp"
+	if runtime.GOOS == "windows" {
+		base = os.TempDir()
+	}
+	dir := filepath.Join(base, fmt.Sprintf("hackl-%d-%x", os.Getuid(), sum[:4]))
 	os.MkdirAll(dir, 0o700)
 	return filepath.Join(dir, EngineSession)
 }

@@ -365,7 +365,14 @@ func (l *Loop) request(ctx context.Context, msgs []chat.Message, emit func(Event
 				return errEarlyStop
 			}
 		}
-		// Stream the answer while it cannot be a tool call or <think> block.
+		// Stream the answer while it cannot be a tool call or <think> block,
+		// from its first visible character on.
+		if strings.TrimSpace(a) == "" {
+			return nil
+		}
+		if forwarded == 0 {
+			forwarded = len(a) - len(strings.TrimLeft(a, " \t\r\n"))
+		}
 		if !tools.OpenToolCall.MatchString(a) && !strings.Contains(a, "<think>") && !thinking {
 			if len(a) > forwarded && !couldStartMarker(a[forwarded:]) {
 				emit(Event{Type: EvDelta, Channel: "answer", Text: a[forwarded:]})

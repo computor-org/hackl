@@ -338,3 +338,14 @@ func TestNonGitWorkspacesAskOnce(t *testing.T) {
 		t.Error(asked)
 	}
 }
+
+func TestCmdBuiltinsRefuseWhatCmdExpands(t *testing.T) {
+	c := &Commands{Root: t.TempDir(), Sandbox: sandbox.Config{Mode: sandbox.Off}, Host: sandbox.Host{OS: "windows", Exists: func(string) bool { return false }}}
+	r := c.spawn(context.Background(), []string{"type", `%USERPROFILE%\.ssh\id_rsa`}, false, c.Sandbox, 0)
+	if r.OK || !strings.Contains(r.Content, "cmd.exe would expand") {
+		t.Error(r)
+	}
+	if got := cmdLine([]string{"dir", "a b", "c"}); got != `dir "a b" c` {
+		t.Error(got)
+	}
+}

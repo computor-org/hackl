@@ -1,22 +1,21 @@
 package config
 
 import (
-	"runtime"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestSessionSocketStaysWithinTheUnixPathLimit(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
-	if got := SessionEndpoint(); got != "/run/user/1000/hackl/engine.sock" {
+	short := filepath.Join(string(filepath.Separator)+"run", "user", "1000")
+	t.Setenv("XDG_RUNTIME_DIR", short)
+	if got := SessionEndpoint(); got != filepath.Join(short, "hackl", "engine.sock") {
 		t.Error(got)
 	}
-	if runtime.GOOS == "windows" {
-		return
-	}
-	t.Setenv("XDG_RUNTIME_DIR", "/"+strings.Repeat("deep/", 30))
+	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(os.TempDir(), strings.Repeat("deep_", 30)))
 	got := SessionEndpoint()
-	if len(got) > maxSocketPath || !strings.HasPrefix(got, "/tmp/hackl-") || got != SessionEndpoint() {
+	if len(got) > maxSocketPath || !strings.Contains(filepath.ToSlash(got), "/hackl-") || got != SessionEndpoint() {
 		t.Error(got)
 	}
 }

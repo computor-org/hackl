@@ -3,6 +3,7 @@ package policy
 
 import (
 	"regexp"
+	"runtime"
 	"strings"
 )
 
@@ -48,17 +49,36 @@ func LooksLikeShellLine(words []string) bool {
 	return false
 }
 
-// ParseShellChain returns nil when line is not a plain chain.
+// cmdOpaque: on Windows chains run through cmd.exe, which expands %VAR% and
+// !VAR!, escapes with ^, and takes single quotes and backslashes literally.
+// A line that relies on any of these would read differently to the policy
+// than to cmd.exe.
+var cmdOpaque = []string{"%", "^", "!", "'", ";"}
+
+// ParseShellChain returns nil when line is not a plain chain for a POSIX
+// shell, or for cmd.exe on Windows.
 func ParseShellChain(line string) *ShellChain {
+	return ParseChain(line, runtime.GOOS == "windows")
+}
+
+// ParseChain parses for cmd.exe when cmdExe is set, else for a POSIX shell.
+func ParseChain(line string, cmdExe bool) *ShellChain {
 	for _, token := range opaque {
 		if strings.Contains(line, token) {
 			return nil
 		}
 	}
+	if cmdExe {
+		for _, token := range cmdOpaque {
+			if strings.Contains(line, token) {
+				return nil
+			}
+		}
+	}
 	if strings.ContainsAny(line, "\r\n") {
 		return nil
 	}
-	tokens, ok := tokenize(line)
+	tokens, ok := tokenize(line, cmdExe)
 	if !ok {
 		return nil
 	}
@@ -100,7 +120,7 @@ type token struct {
 	operator bool
 }
 
-func tokenize(line string) ([]token, bool) {
+func tokenize(line string, cmdExe bool) ([]token, bool) {
 	var tokens []token
 	var word strings.Builder
 	inWord := false
@@ -126,6 +146,10 @@ func tokenize(line string) ([]token, bool) {
 			j := i + 1
 			var quoted strings.Builder
 			for ; j < len(line) && line[j] != '"'; j++ {
+				if cmdExe {
+					quoted.WriteByte(line[j])
+					continue
+				}
 				if line[j] == '\\' && j+1 < len(line) && (line[j+1] == '"' || line[j+1] == '\\') {
 					j++
 				} else if line[j] == '\\' && j+1 < len(line) {
@@ -143,7 +167,7 @@ func tokenize(line string) ([]token, bool) {
 			word.WriteString(quoted.String())
 			inWord = true
 			i = j
-		case c == '\\' && i+1 < len(line):
+		case c == '\\' && i+1 < len(line) && !cmdExe:
 			i++
 			word.WriteByte(line[i])
 			inWord = true

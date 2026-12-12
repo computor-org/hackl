@@ -155,6 +155,10 @@ func StopAndWait(timeout time.Duration) bool {
 	}
 	if Alive(s.PID) {
 		kill(s.PID)
+		// Windows releases the process's files only once it is gone.
+		for end := time.Now().Add(2 * time.Second); Alive(s.PID) && time.Now().Before(end); {
+			time.Sleep(20 * time.Millisecond)
+		}
 	}
 	return true
 }

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -126,11 +127,15 @@ func TestLeasedHostSharesOneServerAndStopsItAfterTheLastRelease(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("host did not close")
 	}
+	// The server's own pid follows its start event; Windows ends it by force,
+	// before it can record a stop.
+	words := lines(events)
+	pid, _ := strconv.Atoi(words[slices.Index(words, "start")+1])
 	deadline := time.Now().Add(3 * time.Second)
-	for !slices.Contains(lines(events), "stop") && time.Now().Before(deadline) {
+	for Alive(pid) && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 	}
-	if !slices.Contains(lines(events), "stop") {
+	if Alive(pid) {
 		t.Error("server not stopped")
 	}
 }
@@ -180,7 +185,6 @@ func TestFailedLaunchCleansUpStateAndTheSocket(t *testing.T) {
 		t.Error("socket left behind")
 	}
 }
-
 
 func TestNvidiaSMIAndCUDADriver(t *testing.T) {
 	vram, name, n := ParseNvidiaSMI("NVIDIA GeForce RTX 5060 Ti, 16311\nNVIDIA GeForce RTX 5060 Ti, 16311\n")

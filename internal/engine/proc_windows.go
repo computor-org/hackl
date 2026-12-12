@@ -25,8 +25,11 @@ func Alive(pid int) bool {
 	return syscall.GetExitCodeProcess(h, &code) == nil && code == stillActive
 }
 
+// terminate ends the server and its children. Console programs ignore the
+// close message a plain taskkill sends, and llama.cpp keeps no state to
+// flush, so the kill is forced.
 func terminate(pid int) error {
-	return exec.Command("taskkill", "/PID", strconv.Itoa(pid), "/T").Run()
+	return exec.Command("taskkill", "/PID", strconv.Itoa(pid), "/T", "/F").Run()
 }
 
 func kill(pid int) {

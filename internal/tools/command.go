@@ -76,6 +76,9 @@ func (c *Commands) Run(ctx context.Context, r RunCommandRequest) Result {
 	if c.Root == "" {
 		return Fail("No workspace is open.")
 	}
+	if c.Host.Exists == nil {
+		c.Host = sandbox.Local()
+	}
 	words := append([]string{r.Cmd}, r.Args...)
 	if c.Yolo {
 		line := strings.Join(words, " ")
@@ -86,7 +89,11 @@ func (c *Commands) Run(ctx context.Context, r RunCommandRequest) Result {
 		audit(fmt.Sprintf("yolo run_command: %s (cwd: %s)", line, c.Root))
 		return c.spawn(ctx, []string{line}, true, c.Sandbox, r.TimeoutMS)
 	}
-	sandboxed := sandbox.Resolve(c.Sandbox, c.Host) != sandbox.Off
+	mode := sandbox.Resolve(c.Sandbox, c.Host)
+	sandboxed := mode != sandbox.Off
+	// Without a sandbox Windows runs chains through cmd.exe; a wrapper such
+	// as WSL runs them through /bin/sh.
+	cmdExe := c.Host.OS == "windows" && !sandboxed
 	o := policy.Options{WorkspaceRoot: c.Root, PackageScripts: packageScripts(c.Root), Sandboxed: sandboxed, AllowedPrefixes: policy.AllowedPrefixes()}
 	// A line like `cd build && make` runs through the shell once every command
 	// in it passes on its own.
@@ -95,7 +102,7 @@ func (c *Commands) Run(ctx context.Context, r RunCommandRequest) Result {
 	shell := false
 	if policy.LooksLikeShellLine(words) {
 		line = strings.Join(words, " ")
-		chain := policy.ParseShellChain(line)
+		chain := policy.ParseChain(line, cmdExe)
 		if chain == nil {
 			return Fail(chainRefusal)
 		}
@@ -174,6 +181,15 @@ func (c *Commands) spawn(ctx context.Context, argv []string, shell bool, cfg san
 	if host.Exists == nil {
 		host = sandbox.Local()
 	}
+	// cmd.exe builtins such as dir and type are no programs of their own.
+	if host.OS == "windows" && !shell && sandbox.Resolve(cfg, host) == sandbox.Off && cmdBuiltins[strings.ToLower(argv[0])] {
+		for _, w := range argv {
+			if strings.ContainsAny(w, `%^!"`) {
+				return Fail("cmd.exe would expand or re-quote %s; run it without %%, ^, ! and quotes.", w)
+			}
+		}
+		argv, shell = []string{cmdLine(argv)}, true
+	}
 	w, err := sandbox.Wrap(argv, shell, c.Root, cfg, host)
 	if err != nil {
 		return Fail("%s", err)
@@ -183,6 +199,22 @@ func (c *Commands) spawn(ctx context.Context, argv []string, shell bool, cfg san
 		timeout = time.Duration(timeoutMS) * time.Millisecond
 	}
 	return RunProcess(ctx, w.Path, w.Args, c.Root, timeout, w.Label)
+}
+
+var cmdBuiltins = map[string]bool{"dir": true, "type": true, "echo": true, "copy": true, "move": true, "del": true, "erase": true,
+	"mkdir": true, "md": true, "rmdir": true, "rd": true, "ren": true, "rename": true, "cd": true, "set": true, "ver": true, "vol": true}
+
+// cmdLine quotes arguments for cmd.exe; the policy has already judged them
+// word by word, and spawn refuses the characters cmd.exe expands.
+func cmdLine(argv []string) string {
+	words := make([]string, len(argv))
+	for i, w := range argv {
+		if w == "" || strings.ContainsAny(w, " \t&|<>()") {
+			w = `"` + w + `"`
+		}
+		words[i] = w
+	}
+	return strings.Join(words, " ")
 }
 
 // RunProcess runs a process with a timeout, keeps the head and tail of its

@@ -61,7 +61,9 @@ var (
 	gitDestructive = set("clean", "reset", "checkout", "restore", "rm", "rebase")
 	packageInstall = set("install", "i", "add", "ci", "update", "upgrade")
 	readOnly       = set("ls", "cat", "head", "tail", "wc", "pwd", "echo", "grep", "egrep", "rg", "diff", "which", "file", "stat",
-		"tree", "sort", "uniq", "cut", "basename", "dirname", "realpath", "du", "df", "date", "whoami", "uname")
+		"tree", "sort", "uniq", "cut", "basename", "dirname", "realpath", "du", "df", "date", "whoami", "uname",
+		// Windows
+		"dir", "type", "where", "findstr")
 	findActions = set("-exec", "-execdir", "-delete", "-ok", "-okdir", "-fprint", "-fprintf", "-fls")
 	// Build and test entry points whose effects stay inside the workspace when sandboxed.
 	buildTest            = set("make", "ninja", "ctest", "pytest", "tsc", "gcc", "g++", "gfortran", "clang", "clang++", "rustc", "javac")
