@@ -284,7 +284,28 @@ try {
   await waitFor(page, () => window.__hacklPosted?.some((message) => message.type === "approvalResponse"), diagnostics);
   assert.deepEqual(
     await page.evaluate(() => window.__hacklPosted.find((message) => message.type === "approvalResponse")),
-    { type: "approvalResponse", approvalId: "42", approved: true },
+    { type: "approvalResponse", approvalId: "42", approved: true, scope: "once" },
+  );
+  await page.evaluate(() => {
+    window.dispatchEvent(new MessageEvent("message", {
+      data: {
+        type: "approvalRequested",
+        id: "43",
+        title: "Run risky command?",
+        detail: "rm build.log",
+        approveLabel: "Run once",
+        denyLabel: "Deny",
+        prefix: "rm",
+        risky: true,
+        scopes: ["once", "session", "always"],
+      },
+    }));
+  });
+  await page.locator(".approval button", { hasText: 'Allow "rm" this session' }).click();
+  await waitFor(page, () => window.__hacklPosted?.some((message) => message.approvalId === "43"), diagnostics);
+  assert.deepEqual(
+    await page.evaluate(() => window.__hacklPosted.find((message) => message.approvalId === "43")),
+    { type: "approvalResponse", approvalId: "43", approved: true, scope: "session" },
   );
   await page.evaluate(() => {
     window.dispatchEvent(new MessageEvent("message", { data: { type: "answer", text: "Checked." } }));
