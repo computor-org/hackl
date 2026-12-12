@@ -40,7 +40,7 @@ const (
 	binarySampleBytes = 8192
 	maxListingEntries = 200
 	maxSearchFiles    = 20000
-	outsideWorkspace  = "Path is outside the current workspace or cannot be resolved."
+	outsideWorkspace  = "Path is outside the current workspace or cannot be resolved. Scratch files go in the workspace too."
 )
 
 // Trees search_files never walks; a directory listing hides the same set.

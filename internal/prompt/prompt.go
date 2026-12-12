@@ -82,7 +82,7 @@ var nativeTools = map[Mode][]string{
 	Agent: {
 		"Use a small tool loop to inspect, edit, run safe checks, and report. Keep steps few and focused.",
 		"Call independent tools together in one answer, for example several read_file or search_files calls, instead of one per turn.",
-		"Plain commands may be chained in run_command with &&, ||, ; and |, e.g. cd build && make -j4 or grep -n foo src/*.f90 | head -20; $(...), variables and & are refused.",
+		"Plain commands may be chained in run_command with &&, ||, ; and |, e.g. cd build && make -j4 or grep -n foo src/*.f90 | head -20; $(...), variables and here-documents need approval in the sandbox and are refused without one.",
 		"Read-only and build/test commands run directly; others, and risky ones such as rm or sudo, wait for the user's approval.",
 		"Before you stop, verify with a build and a test that covers every case the task names, not just the first one; fix and rerun until it passes.",
 		"Stop when done and summarize changed files plus command results.",
@@ -127,7 +127,7 @@ var (
 		Agent: append([]string{"Use a small tool loop to inspect, edit, run safe checks, and report. Keep steps few and focused."}, append(textEditing,
 			"To run a check, reply ONLY:",
 			`HACKL_TOOL {"name":"run_command","cmd":"npm","args":["test"],"timeout_ms":120000}`,
-			`Plain commands may be chained in cmd with &&, ||, ; and |, e.g. {"name":"run_command","cmd":"cd build && make -j4"} or "grep -n foo src/*.f90 | head -20"; $(...), variables and & are refused.`,
+			`Plain commands may be chained in cmd with &&, ||, ; and |, e.g. {"name":"run_command","cmd":"cd build && make -j4"} or "grep -n foo src/*.f90 | head -20"; $(...), variables and here-documents need approval in the sandbox and are refused without one.`,
 			"Read-only and build/test commands run directly; others, and risky ones such as rm or sudo, wait for the user's approval.",
 			"Before you stop, verify with a build and a test that covers every case the task names, not just the first one; fix and rerun until it passes.",
 			"Stop when done and summarize changed files plus command results.")...),
