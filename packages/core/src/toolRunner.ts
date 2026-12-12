@@ -5,7 +5,8 @@ import { spawn, ChildProcessWithoutNullStreams } from "node:child_process";
 import * as fs from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import { OutputBuffer, commandResultText } from "./commandOutput";
-import { classifyCommand, commandLine, commandPrefix } from "./commandPolicy";
+import { classifyCommand, classifyShellChain, commandLine, commandPrefix } from "./commandPolicy";
+import { looksLikeShellLine, parseShellChain } from "./shellChain";
 import type {
   CreateFileRequest,
   ReadFileRequest,
@@ -131,12 +132,22 @@ async function runCommand(
   }
   const sandboxed = resolveMode(options.sandbox ?? DEFAULT_SANDBOX, options.sandboxHost ?? NODE_SANDBOX_HOST) !== "off";
   const env = options.approvalsEnv ?? process.env;
-  const policy = classifyCommand(request, {
+  const policyOptions = {
     workspaceRoot: root,
     packageScripts: packageScripts(root),
     sandboxed,
     allowedPrefixes: allowedCommandPrefixes(env),
-  });
+  };
+  // A line like `cd build && make` runs through the shell once every command
+  // in it passes on its own.
+  const words = [request.cmd, ...(request.args ?? [])];
+  const line = looksLikeShellLine(words) ? words.join(" ") : undefined;
+  const chain = line === undefined ? undefined : parseShellChain(line);
+  if (line !== undefined && !chain) {
+    return { ok: false, content: "Only plain commands joined by &&, ||, ; or | and redirections to files run in Agent mode. $(...), backticks, variables, here-documents and & need Yolo mode." };
+  }
+  const chainPolicy = chain ? classifyShellChain(chain, policyOptions) : undefined;
+  const policy = chainPolicy ?? classifyCommand(request, policyOptions);
   if (policy.decision === "deny") {
     return { ok: false, content: policy.reason };
   }
@@ -145,10 +156,10 @@ async function runCommand(
     return { ok: false, content: gitApproval.content, gitApproved: gitApproval.approved };
   }
   if (policy.decision === "ask") {
-    const prefix = commandPrefix(request);
+    const prefix = chainPolicy?.prefix || commandPrefix(request);
     const answer = normalizeApproval(await options.requestApproval?.({
       title: policy.risky ? "Run risky command?" : "Run command?",
-      detail: `${commandLine(request)}\n\n${policy.reason}`,
+      detail: `${line ?? commandLine(request)}\n\n${policy.reason}`,
       approveLabel: "Run",
       denyLabel: "Deny",
       prefix,
@@ -164,9 +175,10 @@ async function runCommand(
       persistAllowedCommand(prefix, env);
     }
   }
-  const result = await spawnCommand(request, root, options);
+  const run = chain && line ? { ...request, cmd: line, args: [] } : request;
+  const result = await spawnCommand(run, root, options, Boolean(chain));
   if (sandboxed && !result.ok && looksLikeSandboxDenial(result.content)) {
-    return { ...await offerUnsandboxedRetry(request, root, options, result), gitApproved: gitApproval.approved };
+    return { ...await offerUnsandboxedRetry(run, root, options, result, Boolean(chain)), gitApproved: gitApproval.approved };
   }
   return { ...result, gitApproved: gitApproval.approved };
 }
@@ -179,7 +191,7 @@ function looksLikeSandboxDenial(content: string): boolean {
 
 // A command the sandbox stopped, such as git push needing ~/.ssh, may run
 // outside it once the user agrees. The approval covers this one run.
-async function offerUnsandboxedRetry(request: RunCommandRequest, root: string, options: WorkspaceToolOptions, failed: ToolResult): Promise<ToolResult> {
+async function offerUnsandboxedRetry(request: RunCommandRequest, root: string, options: WorkspaceToolOptions, failed: ToolResult, shellLine: boolean): Promise<ToolResult> {
   const answer = normalizeApproval(await options.requestApproval?.({
     title: "Run without the sandbox?",
     detail: `${commandLine(request)}\n\nThe command failed inside the sandbox, which keeps writes in the workspace and hides credentials such as ~/.ssh:\n${failed.content.split("\n").slice(-3).join("\n")}`,
@@ -189,15 +201,15 @@ async function offerUnsandboxedRetry(request: RunCommandRequest, root: string, o
     unsandboxed: true,
   }));
   if (!answer.approved) return failed;
-  return spawnCommand(request, root, { ...options, sandbox: { mode: "off" } });
+  return spawnCommand(request, root, { ...options, sandbox: { mode: "off" } }, shellLine);
 }
 
-function spawnCommand(request: RunCommandRequest, cwd: string, options: WorkspaceToolOptions): Promise<ToolResult> {
+function spawnCommand(request: RunCommandRequest, cwd: string, options: WorkspaceToolOptions, shellLine = false): Promise<ToolResult> {
   return new Promise((resolve) => {
     const spawnCommandImpl = options.spawnImpl ?? spawn;
     let wrapped: SandboxedCommand;
     try {
-      wrapped = sandboxCommand(request.cmd, request.args ?? [], options.yolo === true, cwd, options.sandbox, options.sandboxHost);
+      wrapped = sandboxCommand(request.cmd, request.args ?? [], options.yolo === true || shellLine, cwd, options.sandbox, options.sandboxHost);
     } catch (error) {
       resolve({ ok: false, content: error instanceof Error ? error.message : String(error) });
       return;

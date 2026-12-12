@@ -110,20 +110,43 @@ test("a denied command never spawns", async () => {
   assert.equal(spawns, 0);
 });
 
-test("shell operators are refused outside yolo and run through a shell in yolo", async () => {
+test("a chain of plain commands runs through the shell in agent mode, each command judged alone", async () => {
   const calls = [];
+  const asked = [];
   const spawnImpl = (cmd, args, options) => { calls.push({ cmd, args, shell: options.shell }); return childStub([], 0); };
-  const strict = runner({ spawnImpl });
-  const denied = await strict.run({ name: "run_command", cmd: "ls | head" });
-  assert.equal(denied.ok, false);
-  assert.match(denied.content, /Shell operators/);
+  const agent = runner({ spawnImpl, requestApproval: async (prompt) => { asked.push(prompt); return true; } });
 
+  assert.equal((await agent.run({ name: "run_command", cmd: "ls src | head -5" })).ok, true);
+  assert.deepEqual(calls.at(-1), { cmd: "ls src | head -5", args: [], shell: true });
+  assert.equal(asked.length, 0);
+
+  // A risky command anywhere in the line asks, with its own prefix.
+  await agent.run({ name: "run_command", cmd: "ls", args: ["&&", "rm", "-rf", "build"] });
+  assert.equal(asked.at(-1).prefix, "rm");
+  assert.equal(asked.at(-1).risky, true);
+  assert.match(asked.at(-1).detail, /^ls && rm -rf build/);
+
+  for (const line of ["ls $(pwd)", "echo `id`", "make &", "cat <<EOF", "echo $HOME"]) {
+    const result = await agent.run({ name: "run_command", cmd: line });
+    assert.equal(result.ok, false, line);
+    assert.match(result.content, /need Yolo mode/);
+  }
+
+  const yoloCalls = calls.length;
   const audit = [];
   const yolo = runner({ spawnImpl, yolo: true, auditCommand: (line) => audit.push(line) });
-  const result = await yolo.run({ name: "run_command", cmd: "ls | head" });
-  assert.equal(result.ok, true);
-  assert.deepEqual(calls, [{ cmd: "ls | head", args: [], shell: true }]);
-  assert.match(audit[0], /^yolo run_command: ls \| head/);
+  assert.equal((await yolo.run({ name: "run_command", cmd: "ls $(pwd)" })).ok, true);
+  assert.equal(calls.length, yoloCalls + 1);
+  assert.match(audit[0], /^yolo run_command: ls \$\(pwd\)/);
+});
+
+test("a redirection out of the workspace asks with a warning", async () => {
+  const asked = [];
+  const { run } = runner({ requestApproval: async (prompt) => { asked.push(prompt); return false; }, spawnImpl: () => childStub([], 0) });
+  const result = await run({ name: "run_command", cmd: "ls > /etc/listing" });
+  assert.equal(result.content, "Command denied by user.");
+  assert.equal(asked[0].risky, true);
+  assert.match(asked[0].detail, /outside the workspace: \/etc\/listing/);
 });
 
 test("a command that outlives its timeout is killed and reported", async () => {

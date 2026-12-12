@@ -18,6 +18,7 @@ import {
 import type { DebugLog } from "./debugLog";
 import { commandLine } from "./commandPolicy";
 import { containsForeignToolCall } from "./foreignToolCalls";
+import { looksLikeShellLine } from "./shellChain";
 import type { ConversationMessage } from "./prompt";
 
 export type ToolRunner = (request: ToolRequest) => Promise<ToolResult>;
@@ -207,7 +208,8 @@ function toolArgs(request: AnyToolRequest): string {
     return request.path;
   }
   if (request.name === "run_command") {
-    return commandLine(request);
+    // A chained line shows as written, not as one quoted word.
+    return looksLikeShellLine([request.cmd, ...(request.args ?? [])]) ? [request.cmd, ...(request.args ?? [])].join(" ") : commandLine(request);
   }
   if (request.name === "read_skill") {
     return request.file ? `${request.skill} ${request.file}` : request.skill;
