@@ -12,7 +12,7 @@ const DEFAULTS = {
   maxToolFileChars: 12000,
   maxToolCalls: 128,
   maxContextTokens: 131072,
-  enableThinking: false,
+  enableThinking: true,
   reasoningBudget: 4096,
   debug: false,
   persistSessions: true,

@@ -398,9 +398,9 @@
           },
           "hackl.enableThinking": {
             "type": "boolean",
-            "default": false,
+            "default": true,
             "order": 200,
-            "description": "Allow model thinking/reasoning when the local OpenAI-compatible server supports this switch."
+            "description": "Let the model think before it answers, up to hackl.reasoningBudget tokens. Agent turns need it for multi-step work."
           },
           "hackl.reasoningBudget": {
             "type": "number",
