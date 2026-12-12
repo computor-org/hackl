@@ -153,10 +153,12 @@ export function isAlive(pid: number): boolean {
 async function waitForReady(host: string, port: number, timeoutMs: number, alive: () => boolean): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   const url = `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}/health`;
-  while (Date.now() < deadline) {
+  // Short polls first: a small or cached model is up within a second, a big one
+  // loads for minutes and needs no tighter polling than 1.5 s.
+  for (let wait = 100; Date.now() < deadline; wait = Math.min(1500, wait * 2)) {
     if (await probeOnce(url)) return;
     if (!alive()) throw new Error("the inference server exited before becoming ready (check engine.log)");
-    await delay(1500);
+    await delay(wait);
   }
   throw new Error("timed out waiting for the inference server to become ready");
 }

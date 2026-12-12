@@ -324,19 +324,19 @@ function parseReplaceTextRequest(payload: Record<string, unknown>, path: string)
     for (const item of payload.edits) {
       if (!item || typeof item !== "object") return undefined;
       const entry = item as Record<string, unknown>;
-      const oldText = stringValue(entry.old_text, entry.old, entry.find, entry.search);
-      const newText = stringValue(entry.new_text, entry.new, entry.replace, entry.replacement);
-      if (!oldText || newText === undefined) return undefined;
+      const oldText = rawString(entry.old_text, entry.old, entry.find, entry.search);
+      const newText = rawString(entry.new_text, entry.new, entry.replace, entry.replacement);
+      if (!oldText?.trim() || newText === undefined) return undefined;
       edits.push({ old_text: oldText, new_text: newText });
     }
     if (!edits.length) return undefined;
     return { name: "replace_text", path, old_text: edits[0].old_text, new_text: edits[0].new_text, edits };
   }
-  const oldText = stringValue(payload.old_text, payload.old, payload.find, payload.search);
-  if (oldText === undefined || oldText.length === 0) {
+  const oldText = rawString(payload.old_text, payload.old, payload.find, payload.search);
+  if (!oldText?.trim()) {
     return undefined;
   }
-  const newText = stringValue(payload.new_text, payload.new, payload.replace, payload.replacement);
+  const newText = rawString(payload.new_text, payload.new, payload.replace, payload.replacement);
   if (newText === undefined) {
     return undefined;
   }
@@ -431,6 +431,12 @@ function stringValue(...values: unknown[]): string | undefined {
     }
   }
   return undefined;
+}
+
+// Edit text keeps its whitespace: indentation and trailing newlines are part of
+// the change.
+function rawString(...values: unknown[]): string | undefined {
+  return values.find((value): value is string => typeof value === "string");
 }
 
 function toolName(value: unknown): string | undefined {

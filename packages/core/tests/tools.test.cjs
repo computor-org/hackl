@@ -467,3 +467,31 @@ test("parseToolRequest splits plain words written into cmd", () => {
   );
   assert.equal(parseToolRequest('HACKL_TOOL {"name":"run_command","cmd":"ls | wc -l"}').cmd, "ls | wc -l");
 });
+
+test("parseToolRequest keeps the indentation of replace_text, so a re-indent is an edit", () => {
+  const request = parseToolRequest(`HACKL_TOOL ${JSON.stringify({ name: "replace_text", path: "a.py", old_text: "    if a:\n        b()\n", new_text: "if a:\n    b()\n" })}`);
+  assert.equal(request.old_text, "    if a:\n        b()\n");
+  assert.equal(request.new_text, "if a:\n    b()\n");
+  assert.equal(parseToolRequest('HACKL_TOOL {"name":"replace_text","path":"a.py","old_text":"  \\n","new_text":"x"}'), undefined);
+});
+
+test("completeWithTools reruns the same test after each edit and stops only on calls repeated in a row", async () => {
+  const replies = [
+    'HACKL_TOOL {"name":"run_command","cmd":"npm","args":["test"]}',
+    'HACKL_TOOL {"name":"replace_text","path":"a.js","old_text":"1","new_text":"2"}',
+    'HACKL_TOOL {"name":"run_command","cmd":"npm","args":["test"]}',
+    'HACKL_TOOL {"name":"replace_text","path":"a.js","old_text":"2","new_text":"3"}',
+    'HACKL_TOOL {"name":"run_command","cmd":"npm","args":["test"]}',
+    "Tests pass.",
+  ];
+  const ran = [];
+  const answer = await completeWithTools({
+    backend: { async complete() { return { content: replies.shift() }; } },
+    messages: [{ role: "user", content: "fix it" }],
+    maxToolCalls: 20,
+    runTool: async (request) => { ran.push(request.name); return { ok: true, content: "ok" }; },
+  });
+
+  assert.equal(answer.content, "Tests pass.");
+  assert.equal(ran.filter((name) => name === "run_command").length, 3);
+});
