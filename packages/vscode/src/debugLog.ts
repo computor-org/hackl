@@ -1,6 +1,5 @@
 import * as vscode from "vscode";
-import type { DebugLog } from "@hackl/core";
-export type { DebugLog } from "@hackl/core";
+export type DebugLog = (event: string, data?: unknown) => void;
 
 let output: vscode.OutputChannel | undefined;
 

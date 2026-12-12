@@ -28,8 +28,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     private readonly getState: () => Promise<ChatState>,
     basket?: BasketBridge,
     resolveReviewTargets?: ReviewTargetResolver,
+    undoTurn?: (root: string) => Promise<{ ok: boolean; message: string }>,
   ) {
-    this.session = new ChatSession(onPrompt, basket, resolveReviewTargets, () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath);
+    this.session = new ChatSession(onPrompt, basket, resolveReviewTargets, () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath, undoTurn);
   }
 
   setBackendSetter(setter: BackendSetter): void {
@@ -97,7 +98,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     }
   }
 
-  submitPreset(prompt: string, mode: import("@hackl/core").PromptMode, options: { createAnnotations?: boolean }): Promise<void> {
+  submitPreset(prompt: string, mode: import("./shared").PromptMode, options: { createAnnotations?: boolean }): Promise<void> {
     return this.session.runDirect(prompt, mode, options, (response) => {
       if (!this.view) return Promise.resolve(false);
       return post(this.view.webview, response);

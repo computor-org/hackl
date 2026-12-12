@@ -17,8 +17,8 @@ hackl models                  # recommendation and installed models
 hackl models remove <model>   # reclaim managed model storage
 ```
 
-The first client chooses the model and launch settings. VS Code, CLI, and
-desktop clients then share that process. It exits after the last client leaves, and
+The first client chooses the model and launch settings. VS Code, the CLI and
+other editors then share that process. It exits after the last client leaves, and
 crashed clients expire after about ten seconds. `hackl serve` remains in the
 foreground until Ctrl+C.
 

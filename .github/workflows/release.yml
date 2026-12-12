@@ -1,4 +1,4 @@
-name: Release VSIX
+name: Release
 
 on:
   release:
@@ -9,40 +9,33 @@ permissions:
   contents: read
 
 env:
-  # npm 11 (pinned below) age gate: any tree npm resolves without a lockfile in CI
-  # (e.g. the ad-hoc `npx electron-builder`) only takes versions >= 7 days old.
-  # `npm ci` itself installs the exact lockfile tree.
   NPM_CONFIG_MIN_RELEASE_AGE: "7"
 
 jobs:
-  vsix:
+  release:
     permissions:
       contents: write # gh release upload
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: npm
       - name: Validate release channel
         run: node scripts/release-channel.mjs check-github "$GITHUB_REF_NAME" "${{ github.event.release.prerelease }}"
-      # npm >= 11 honors the package.json "allowScripts" allowlist and blocks
-      # unapproved dependency install scripts; the bundled npm 10 does not.
       - run: npm install -g npm@11.19.1
       - run: npm ci --ignore-scripts
+      - run: go test ./...
       - run: npm run test:coverage
       - run: npx playwright install --with-deps chromium
       - run: npm run test:ui
       - run: xvfb-run -a npm run test:extension
       - run: npm run package:vsix
-      - run: npm run build:cli
-      - name: Prepare standalone CLI
-        run: |
-          version=$(node -p "require('./package.json').version")
-          cp packages/cli/dist/index.js "hackl-${version}.js"
-          chmod 755 "hackl-${version}.js"
-          sha256sum ./*.vsix ./hackl-*.js > SHA256SUMS
-      - run: gh release upload "$GITHUB_REF_NAME" ./*.vsix ./hackl-*.js SHA256SUMS --clobber
+      - run: cd release && sha256sum hackl-* > SHA256SUMS
+      - run: gh release upload "$GITHUB_REF_NAME" release/hackl-* release/SHA256SUMS --clobber
         env:
           GH_TOKEN: ${{ github.token }}

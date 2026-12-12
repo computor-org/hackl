@@ -34,7 +34,7 @@ recommendation. Model changes apply on the next start.
 
 Hackl does not install a system service, login task, or tray application.
 
-- VS Code, the CLI, and desktop share one temporary managed llama.cpp session.
+- VS Code, the CLI and other editors share one temporary managed llama.cpp session.
 - The first client owns its model and launch settings.
 - The server exits when the last client leaves. A crashed client expires after
   about ten seconds.

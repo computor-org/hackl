@@ -9,7 +9,7 @@ import {
   describeTarget,
 } from "./basket";
 import type { AnnotationController } from "./annotations";
-import { targetRevealLocation } from "@hackl/core";
+import { targetRevealLocation } from "./shared";
 import { buildLastCommitTarget, buildStagedChangesTarget } from "./gitTargets";
 import { handleAnnotationReply, handleDeleteAnnotationThread, handleResolveAnnotationThread } from "./annotationCommands";
 import type { createDebugLog } from "./debugLog";

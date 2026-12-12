@@ -24,34 +24,20 @@ text here and in the copied file's header.
 
 ## Bundled runtime dependencies
 
-The CLI (`packages/cli/dist/index.js`) and VS Code extension
-(`packages/vscode/dist/extension.js`, plus its engine host) are esbuild bundles.
-Hackl's MCP client and WebSocket server are its own code, so the Node side has no
-third-party runtime dependency. The CLI embeds the browser WebUI, which inlines
-these packages to render Markdown and formulas:
+The `hackl` program is built from Go's standard library alone (BSD-3-Clause,
+Copyright (c) 2009 The Go Authors), and its binaries include the Go runtime. It
+embeds the web UI in `web/`, which loads these files from `web/vendor`, shipped
+unchanged as the packages publish them:
 
 | Package | Version | License | Copyright |
 | --- | --- | --- | --- |
-| `markdown-it` | 15.0.3 | MIT | Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin |
-| `linkify-it` | 6.1.0 | MIT | Copyright (c) 2015 Vitaly Puzrin |
-| `mdurl` | 2.1.0 | MIT | Copyright (c) 2015 Vitaly Puzrin, Alex Kocharin |
-| `uc.micro` | 3.0.0 | MIT | Copyright Mathias Bynens |
-| `punycode.js` | 2.3.1 | MIT | Copyright Mathias Bynens |
-| `entities` | 8.1.0 | BSD-2-Clause | Copyright (c) Felix Böhm |
+| `markdown-it` (browser build, which inlines `linkify-it`, `mdurl`, `uc.micro`, `punycode.js` and `entities`) | 15.0.3 | MIT; `entities` BSD-2-Clause | Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin; `entities` Copyright (c) Felix Böhm |
 | `katex` | 0.19.0 | MIT | Copyright (c) 2013-2020 Khan Academy and other contributors |
 
-The MIT and BSD-2-Clause license texts are reproduced under
-[License texts](#license-texts).
-
-## Desktop application
-
-The desktop app (`@hackl/desktop`) is an Electron shell. Its main process is an
-esbuild bundle that inlines `@hackl/server` and the WebUI packages listed above,
-and `electron` is provided by the runtime, not bundled by esbuild. The packaged binary embeds
-Electron (MIT) and Chromium, which ship their own component license manifest
-(`LICENSES.chromium.html`) inside the app. Electron and electron-builder are
-build-time tools resolved only by the desktop release job; they are not part of
-the npm install for the other packages.
+Their license texts ship in `web/vendor/LICENSES.txt` and are reproduced under
+[License texts](#license-texts). The VS Code extension (`packages/vscode/dist/extension.js`)
+is an esbuild bundle of its own code with no third-party runtime package, and
+its VSIX carries the `hackl` binary for its platform.
 
 ## Managed llama.cpp engine (downloaded on request, not bundled)
 
@@ -99,11 +85,12 @@ Regenerated from the locked packages with `npm ci && npm run sync:vendor -w hack
 
 ## Development tooling
 
-These tools build, test, and package Hackl. They are not bundled into the CLI
-or the VSIX.
+These tools build, test, and package Hackl. They are not bundled into the
+`hackl` program or the VSIX.
 
-- `esbuild` 0.24.2, MIT
-- `typescript` 5.9.3, Apache-2.0
+- Go toolchain, BSD-3-Clause
+- `esbuild`, MIT
+- `typescript`, Apache-2.0
 - `@types/node`, `@types/vscode`, MIT
 - `@vscode/vsce`, `@vscode/test-electron`, MIT
 - `@playwright/test` 1.60.0, Apache-2.0 (webview UI smoke testing)
@@ -169,3 +156,37 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 `typescript` and `@playwright/test` are licensed under Apache-2.0, a
 development-only dependency not redistributed in the bundles. Full text:
 https://www.apache.org/licenses/LICENSE-2.0
+
+### BSD-3-Clause License (Go)
+
+The `hackl` binary contains the Go runtime and standard library.
+
+```text
+Copyright 2009 The Go Authors.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google LLC nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```

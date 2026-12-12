@@ -1,5 +1,5 @@
-import { displayHistory, historyMessages, undoLastTurn } from "@hackl/core";
-import type { ApprovalAnswer, ApprovalScope, ConversationMessage, PromptMode } from "@hackl/core";
+import { displayHistory, historyMessages } from "./shared";
+import type { ApprovalAnswer, ApprovalScope, ConversationMessage, PromptMode } from "./shared";
 import type { BasketSnapshot, HacklTarget } from "./basket";
 import type { HacklAnnotation } from "./annotations";
 
@@ -162,6 +162,7 @@ export class ChatSession {
     private readonly basket?: BasketBridge,
     private readonly resolveReviewTargets?: ReviewTargetResolver,
     private readonly workspaceRoot?: () => string | undefined,
+    private readonly undoTurn?: (root: string) => Promise<{ ok: boolean; message: string }>,
   ) {}
 
   dispose(): void {
@@ -186,7 +187,11 @@ export class ChatSession {
       await post({ type: "error", text: "Open a folder to undo agent changes." });
       return;
     }
-    const result = await undoLastTurn(root);
+    if (!this.undoTurn) {
+      await post({ type: "error", text: "Undo is not available." });
+      return;
+    }
+    const result = await this.undoTurn(root);
     await post(result.ok ? { type: "answer", text: result.message } : { type: "error", text: result.message });
   }
 

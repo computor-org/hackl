@@ -2,15 +2,15 @@ import type * as vscodeTypes from "vscode";
 import { getVscode } from "./vscodeShim";
 import type { DebugLog } from "./debugLog";
 
-// Annotation types are owned by @hackl/core; re-export for "./annotations"
+// Annotation types are owned by ./shared; re-export for "./annotations"
 // consumers and import the ones used internally below.
-import type { HacklAnnotation, AnnotationSeverity, AnnotationStatus, AnnotationAuthor } from "@hackl/core";
+import type { HacklAnnotation, AnnotationSeverity, AnnotationStatus, AnnotationAuthor } from "./shared";
 export type {
   AnnotationSeverity,
   AnnotationStatus,
   HacklAnnotation,
   AnnotationAuthor,
-} from "@hackl/core";
+} from "./shared";
 
 let counter = 0;
 

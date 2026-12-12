@@ -29,8 +29,7 @@ Fixes land in the latest release, and older releases are not patched.
   as GGUF or, for oMLX, as MLX build.
 - **Managed engine.** `hackl serve` and automatic client sessions bind llama.cpp
   or oMLX to `127.0.0.1`, and `--allow-remote` opts into `0.0.0.0` with a warning. The llama.cpp binary is a pinned,
-  sha256-verified download (verified against an in-repo table and never fetched at
-  `npm install`). Model weights are pulled from Hugging Face and carry their own
+  sha256-verified download, checked against an in-repo table. Model weights are pulled from Hugging Face and carry their own
   licenses, surfaced on first download. An already-running server is adopted
   read-only. Managed automatic sessions stop after their last client lease, and
   foreground sessions stop on Ctrl+C.
@@ -39,8 +38,9 @@ Fixes land in the latest release, and older releases are not patched.
 
 ## Supply chain
 
-- Install with **npm 11 or newer**. npm 11 honors the `allowScripts` allowlist in
-  `package.json` and blocks dependency install scripts that are not on it, while the
-  bundled npm 10 ignores it. CI pins npm 11.
-- Installs use a committed lockfile (`npm ci`), and CI fails on a high-severity
-  advisory in production dependencies and pins GitHub Actions to commit SHAs.
+- The `hackl` program is built from Go's standard library alone: `go.mod`
+  requires no module, and a test keeps it so.
+- The VS Code extension ships no `node_modules`. Its development tools install
+  from a committed lockfile (`npm ci`) with npm 11, which honors the
+  `allowScripts` allowlist. CI fails on a high-severity advisory and pins
+  GitHub Actions to commit SHAs.

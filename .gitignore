@@ -12,3 +12,4 @@ npm-debug.log*
 .hackl/
 .env
 .env.*
+packages/vscode/bin/

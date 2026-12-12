@@ -1,18 +1,22 @@
 import * as vscode from "vscode";
-import {
-  EngineManager,
-  EngineSessionLease,
-  queryEngineSession,
-} from "@hackl/core";
 import { readHacklConfig } from "./config";
 import { updateEngineEnabled } from "./engineSetting";
-import { engineStatusDisplay } from "./engineStatus";
+import { engineStatusDisplay, type EngineSessionStatus } from "./engineStatus";
+import type { HacklAgent } from "./hackl";
+
+interface ModelEntry {
+  alias: string;
+  present: boolean;
+  hasMmproj: boolean;
+  approxSizeGB: number;
+  note?: string;
+}
 
 const ENABLED_SETTING = "engine.enabled";
 let controller: EngineController | undefined;
 
-export function registerEngine(context: vscode.ExtensionContext): void {
-  controller = new EngineController(context);
+export function registerEngine(context: vscode.ExtensionContext, agent: HacklAgent): void {
+  controller = new EngineController(context, agent);
   controller.register();
 }
 
@@ -31,17 +35,19 @@ export async function ensureEngineReady(): Promise<void> {
   await controller?.ensure();
 }
 
+// The managed llama.cpp or oMLX server, held through the hackl binary: its
+// ACP process takes a lease on the shared engine for this window.
 class EngineController {
-  private readonly engine = new EngineManager();
   private readonly status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 80);
   private readonly output = vscode.window.createOutputChannel("Hackl Engine");
-  private lease?: EngineSessionLease;
+  private leased = false;
   private starting?: Promise<void>;
   private statusListener: () => void = () => {};
   private lastStatusText = "";
 
-  constructor(private readonly context: vscode.ExtensionContext) {
+  constructor(private readonly context: vscode.ExtensionContext, private readonly agent: HacklAgent) {
     this.status.command = "hackl.toggleEngine";
+    agent.onEngineLog((text) => this.output.appendLine(text));
   }
 
   register(): void {
@@ -71,8 +77,9 @@ class EngineController {
   }
 
   async dispose(): Promise<void> {
-    await this.lease?.release();
-    this.lease = undefined;
+    if (!this.leased) return;
+    this.leased = false;
+    await this.agent.call("_hackl/engine/release").catch(() => undefined);
   }
 
   async ensure(): Promise<void> {
@@ -110,7 +117,7 @@ class EngineController {
       await this.refresh();
       return;
     }
-    if (!this.lease && !this.starting) {
+    if (!this.leased && !this.starting) {
       this.starting = this.acquire().finally(() => { this.starting = undefined; });
       await this.starting;
     }
@@ -120,22 +127,9 @@ class EngineController {
   private async acquire(): Promise<void> {
     this.setStarting();
     try {
-      const acquired = await EngineSessionLease.acquire({
-        kind: "vscode",
-        hostCommand: {
-          command: process.execPath,
-          args: [this.context.asAbsolutePath("dist/engine-host.js")],
-          options: {
-            env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
-          },
-        },
-        log: (text) => this.output.appendLine(text),
-      });
-      if (!this.shouldManage()) {
-        await acquired.release();
-        return;
-      }
-      this.lease = acquired;
+      await this.agent.call("_hackl/engine/acquire");
+      this.leased = true;
+      if (!this.shouldManage()) await this.dispose();
     } catch (error) {
       this.output.appendLine(`error: ${message(error)}`);
       vscode.window.showErrorMessage(`Hackl local server: ${message(error)}`);
@@ -151,19 +145,7 @@ class EngineController {
   private async refresh(): Promise<void> {
     const enabled = vscode.workspace.getConfiguration("hackl").get<boolean>(ENABLED_SETTING, true);
     const external = readHacklConfig().endpointConfigured;
-    let session = external ? undefined : await queryEngineSession();
-    if (!session && enabled && !external) {
-      const detected = await this.engine.status();
-      if (detected.state === "running-external") {
-        session = {
-          state: "running-external",
-          hostMode: "leased",
-          endpoint: detected.endpoint,
-          model: detected.model,
-          leases: 0,
-        };
-      }
-    }
+    const session = external ? undefined : await this.agent.call<EngineSessionStatus>("_hackl/engine/status").catch(() => undefined);
     const display = engineStatusDisplay(enabled, external, session);
     const changed = display.text !== this.lastStatusText;
     this.lastStatusText = display.text;
@@ -182,8 +164,8 @@ class EngineController {
   }
 
   private async showStatus(): Promise<void> {
-    const status = await queryEngineSession();
-    if (!status) {
+    const status = await this.agent.call<EngineSessionStatus>("_hackl/engine/status").catch(() => undefined);
+    if (!status || status.state === "stopped") {
       vscode.window.showInformationMessage("Hackl local server: not running.");
       return;
     }
@@ -192,9 +174,13 @@ class EngineController {
     );
   }
 
+  private async models(): Promise<{ models: ModelEntry[]; selected?: string }> {
+    return this.agent.call("_hackl/engine/models");
+  }
+
   private async selectModel(): Promise<void> {
-    const current = this.engine.config().model;
-    const items = this.engine.listModels().map((model) => ({
+    const { models, selected: current } = await this.models();
+    const items = models.map((model) => ({
       label: `${model.present ? "$(check) " : "$(cloud) "}${model.alias}`,
       description: `${model.present ? "installed" : "not installed"} · ~${model.approxSizeGB} GiB${model.alias === current ? " · preferred" : ""}`,
       detail: model.note,
@@ -209,7 +195,8 @@ class EngineController {
   }
 
   private async downloadModel(): Promise<void> {
-    const items = this.engine.listModels().map((model) => ({
+    const { models } = await this.models();
+    const items = models.map((model) => ({
       label: `${model.present ? "$(check) " : "$(cloud-download) "}${model.alias}`,
       description: `${model.present ? "already downloaded" : "download"} · ~${model.approxSizeGB} GiB`,
       detail: model.hasMmproj ? `${model.note ?? ""} Includes the vision projector.`.trim() : model.note,
@@ -248,13 +235,12 @@ class EngineController {
         },
         async (progress, token) => {
           const cancellation = token.onCancellationRequested(() => controller.abort());
+          const report = this.agent.onEngineLog((text) => progress.report({ message: downloadProgressMessage(text) }));
           try {
-            await this.engine.pull(pick.alias, (text) => {
-              this.output.appendLine(text);
-              progress.report({ message: downloadProgressMessage(text) });
-            }, controller.signal);
+            await this.agent.call("_hackl/engine/pull", { alias: pick.alias }, controller.signal);
           } finally {
             cancellation.dispose();
+            report.dispose();
           }
         },
       );
@@ -278,9 +264,9 @@ class EngineController {
   }
 
   private async useModel(alias: string): Promise<void> {
-    this.engine.setConfig((config) => { config.model = alias; });
-    const active = await queryEngineSession();
-    const suffix = active ? " It applies after the current owner exits." : " Start the managed server when you are ready.";
+    await this.agent.call("_hackl/engine/set", { key: "model", value: alias });
+    const active = await this.agent.call<EngineSessionStatus>("_hackl/engine/status").catch(() => undefined);
+    const suffix = active && active.state !== "stopped" ? " It applies after the current owner exits." : " Start the managed server when you are ready.";
     vscode.window.showInformationMessage(`Hackl local model set to ${alias}.${suffix}`);
   }
 }

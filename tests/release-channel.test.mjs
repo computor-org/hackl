@@ -18,7 +18,8 @@ test("GitHub release metadata must match the package version and channel", () =>
 });
 
 test("VSCE receives the pre-release flag only for odd minor versions", () => {
-  assert.ok(vsceArgs("package", "0.3.0").includes("--pre-release"));
-  assert.ok(vsceArgs("publish", "0.3.0", true).includes("--azure-credential"));
-  assert.ok(!vsceArgs("package", "0.4.0").includes("--pre-release"));
+  assert.ok(vsceArgs("hackl-0.3.0-linux-x64.vsix", "0.3.0").includes("--pre-release"));
+  assert.ok(vsceArgs("hackl-0.3.0-linux-x64.vsix", "0.3.0", true).includes("--azure-credential"));
+  assert.ok(!vsceArgs("hackl-0.4.0-linux-x64.vsix", "0.4.0").includes("--pre-release"));
+  assert.deepEqual(vsceArgs("x.vsix", "0.4.0").slice(2, 5), ["publish", "--packagePath", "x.vsix"]);
 });

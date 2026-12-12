@@ -23,7 +23,7 @@ class SimpleEmitter<T> {
   }
 }
 
-// Target/basket types are owned by @hackl/core; re-export for existing
+// Target/basket types are owned by ./shared; re-export for existing
 // "./basket" consumers and import the ones used internally below.
 import type {
   HacklTarget,
@@ -33,7 +33,7 @@ import type {
   StagedChangesTarget,
   CommitTarget,
   AnnotationLineRange,
-} from "@hackl/core";
+} from "./shared";
 export type {
   BaseTarget,
   SourceRangeTarget,
@@ -43,7 +43,7 @@ export type {
   HacklTarget,
   BasketSnapshot,
   AnnotationLineRange,
-} from "@hackl/core";
+} from "./shared";
 
 const MAX_TEXT_CHARS = 4000;
 const MAX_DIFF_CHARS = 12000;

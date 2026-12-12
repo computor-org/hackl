@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.0
+
+- Hackl is now one program, `hackl`, written in Go with no dependency beyond its standard library. The CLI needs no Node.js, and the release carries a binary for Linux, macOS and Windows on x64 and arm64. The VS Code extension ships the binary for its platform.
+- The model calls tools natively when the server supports it, several at once, and Hackl runs the reads and searches of one answer in parallel. Servers without tool calls get the text protocol as before, and Hackl switches to it by itself when a server refuses tool definitions.
+- Editors besides VS Code: `hackl acp` speaks the Agent Client Protocol (Zed, Neovim plugins) and `hackl lsp` serves inline completion to any LSP client, Neovim 0.12 and later included.
+- The model thinks before it answers by default, at medium effort, or at the model's own default where it has no medium level (high for Qwen4), and sees its earlier reasoning of the turn again, so it continues its plan. `hackl.reasoningEffort` (`--effort`) sets low, medium, high, xhigh or off, and a level the server does not know falls back to the default. Before, Hackl turned thinking off unless `hackl.enableThinking` was set. An answer may be 32768 tokens long, thinking included, instead of 16384. `hackl.reasoningBudget` now sets no cap by default, also for the llama.cpp server Hackl starts, which runs Qwen4 at its model card's temperature 1.0.
+- A request that fails before its answer starts, because the server is restarting, overloaded or briefly unreachable, is sent again up to four times over 15 seconds instead of ending the agent turn.
+- On a Mac with Apple Silicon and macOS 26.4 or later, Hackl runs Qwen4 in Splash, which decodes 2.5 to 5 times as fast as llama.cpp. Hackl installs the pinned release itself, the M1/M2 port on older chips. A 32 GB Mac now gets Qwen4 IQ4_XS, which scores like Q4_K_XL with 4 GB less memory.
+- While a local server starts, its own output appears in the CLI, the VS Code progress notification and output channel, and the web UI: loading, downloads it makes itself, calibration and errors. Hackl's downloads show their progress there too.
+- Autocomplete works with servers that follow the OpenAI limit of four stop strings, such as Splash.
+- The context window is the one the server reports, also for vLLM, oMLX and other servers that name it in their model list, and 131072 tokens when the server names none, instead of 32768. `hackl.maxContextTokens` now caps the server's window.
+- `hackl serve --open` replaces the desktop app, and the web UI is built into the binary.
+- Models download from Hugging Face without the Hugging Face CLI, and resume after an interruption.
+- On Windows, chains of commands are checked the way cmd.exe reads them, and `dir` and `type` run.
+
 ## 0.8.1
 
 - A local model no longer repeats the same text until its context is full: Hackl stops sending a fixed temperature, so the server's sampling defaults apply, caps an answer at 16384 tokens, and cuts an answer whose end repeats itself and lets the model continue.

@@ -7,8 +7,8 @@ const path = require("node:path");
 
 const { BasketService } = require("../dist/basket.js");
 const { parseAnnotationsFromAnswer } = require("../dist/annotations.js");
-const { newHacklSessionId, persistHacklSession } = require("@hackl/core/hacklSession");
-const { filterAnnotationsForTargets, resolveTargetIdFor, targetRevealLocation } = require("@hackl/core/targetResolve");
+const { newHacklSessionId, persistHacklSession } = require("../dist/shared.js");
+const { filterAnnotationsForTargets, resolveTargetIdFor, targetRevealLocation } = require("../dist/shared.js");
 
 test("resolveTargetIdFor prefers an enclosing range, falls back to same uri", () => {
   const targets = [
