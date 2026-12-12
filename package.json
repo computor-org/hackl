@@ -1,7 +1,7 @@
 {
   "name": "hackl-monorepo",
   "version": "0.8.1",
-  "description": "Hackl: local-first AI coding agent. Shared core, VS Code extension, and CLI.",
+  "description": "Hackl: local-first AI coding agent. Go core in this module, VS Code extension in packages/vscode.",
   "license": "MIT",
   "private": true,
   "repository": {
@@ -13,33 +13,21 @@
     "npm": ">=11"
   },
   "workspaces": [
-    "packages/core",
-    "packages/protocol",
-    "packages/server",
-    "packages/webui",
-    "packages/desktop",
-    "packages/vscode",
-    "packages/cli"
+    "packages/vscode"
   ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
-    "compile": "tsc -b",
-    "typecheck": "tsc -b",
-    "test": "npm run test --workspaces --if-present && npm run test:release",
+    "build": "npm run build -w hackl",
+    "compile": "npm run compile -w hackl",
+    "test": "npm run test -w hackl && npm run test:release",
     "test:release": "node --test tests/*.test.mjs",
-    "test:coverage": "npm run test:release && npm run test:coverage -w @hackl/core && npm run test -w @hackl/cli && npm run test -w @hackl/server && npm run test -w @hackl/webui && npm run test:coverage -w hackl",
-    "test:ui": "npm run test:ui -w hackl && npm run test:ui -w @hackl/webui",
+    "test:coverage": "npm run test:release && npm run test:coverage -w hackl",
+    "test:ui": "npm run test:ui -w hackl && node scripts/run-webui-smoke.mjs",
     "test:extension": "npm run test:extension -w hackl",
-    "package:vsix": "npm run package:vsix -w hackl && cp packages/vscode/*.vsix .",
-    "publish:marketplace": "node scripts/vsce.mjs publish",
-    "build:cli": "npm run build -w @hackl/cli"
+    "package:vsix": "node scripts/package-vsix.mjs",
+    "publish:marketplace": "node scripts/vsce.mjs publish"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
-    "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
-  },
-  "allowScripts": {
-    "esbuild@0.28.2": true
   }
 }

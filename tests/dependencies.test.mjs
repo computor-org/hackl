@@ -5,7 +5,7 @@ import test from "node:test";
 
 // Hackl ships no third-party runtime package. Build and test tools are fixed
 // here, so a new one is a deliberate change to this list. markdown-it, KaTeX
-// and the codicons are bundled into the chat UI at build time.
+// and the codicons are vendored into the chat UIs.
 const DEV_TOOLS = new Set([
   "@playwright/test", "@types/node", "@types/vscode", "@vscode/codicons", "@vscode/test-electron",
   "@vscode/vsce", "esbuild", "katex", "markdown-it", "typescript",
@@ -31,4 +31,17 @@ test("development dependencies stay on the fixed tool list", () => {
     const extra = Object.keys(manifest.devDependencies ?? {}).filter((name) => !name.startsWith("@hackl/") && !DEV_TOOLS.has(name));
     assert.deepEqual(extra, [], `${file} devDependencies`);
   }
+});
+
+// The Go core is built from the standard library alone.
+test("go.mod requires no module", () => {
+  const mod = fs.readFileSync(path.join(root, "go.mod"), "utf8");
+  assert.doesNotMatch(mod, /^\s*require\b/m);
+});
+
+// The web UI and the VS Code chat render with the same library versions.
+test("web/vendor matches the VS Code chat's vendored libraries", () => {
+  const same = (a, b) => assert.ok(fs.readFileSync(path.join(root, a)).equals(fs.readFileSync(path.join(root, b))), `${a} differs from ${b}`);
+  same("web/vendor/markdown-it.umd.min.js", "packages/vscode/media/vendor/markdown-it/markdown-it.min.js");
+  same("web/vendor/katex.min.js", "packages/vscode/media/vendor/katex/katex.min.js");
 });
