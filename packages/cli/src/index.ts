@@ -14,7 +14,7 @@ import { runServeCommand } from "./serve";
 import { HELP } from "./help";
 import { describeSession, listSessions, loadSession, newSession, saveSession, type CliSession } from "./sessions";
 
-const VERSION = "0.8.0";
+const VERSION = "0.8.1";
 
 async function main(): Promise<void> {
   if (process.argv[2] === "__engine-host") {
