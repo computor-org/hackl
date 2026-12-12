@@ -141,7 +141,7 @@ func LSP(a Args) (int, error) {
 		}
 	}()
 	cwd, _ := os.Getwd()
-	target := func(ctx context.Context, endpoint, model string) (string, string, string, error) {
+	target := func(ctx context.Context, endpoint, model string, progress func(string)) (string, string, string, error) {
 		s := config.Load(cwd)
 		key := s.APIKey
 		if endpoint != "" {
@@ -159,7 +159,7 @@ func LSP(a Args) (int, error) {
 					s.Model = d.Model
 				}
 			} else {
-				l, err := engine.Acquire(ctx, engine.AcquireOptions{Kind: "editor", HostCommand: HostCommand()})
+				l, err := engine.Acquire(ctx, engine.AcquireOptions{Kind: "editor", HostCommand: HostCommand(), Log: progress})
 				if err != nil {
 					return "", "", "", err
 				}

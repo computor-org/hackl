@@ -460,3 +460,29 @@ async function pruneOldSessions(dir: string, retainCount: number): Promise<void>
     await fs.unlink(old.full).catch(() => undefined);
   }
 }
+
+export interface AutocompleteServerStatus {
+  state: "resolving" | "ready" | "unavailable";
+  text: string;
+  detail: string;
+}
+
+export interface StatusView {
+  text: string;
+  tooltip: string;
+  warning: boolean;
+}
+
+// The autocomplete status bar item. Before the first suggestion in a file
+// nothing runs yet, so nothing spins; while a local model starts, its
+// progress shows.
+export function autocompleteStatusView(enabled: boolean, server: AutocompleteServerStatus | undefined): StatusView {
+  if (!enabled) return { text: "$(sparkle) Hackl AC", tooltip: "Inline autocomplete is off. Click to enable.", warning: false };
+  if (!server) return { text: "$(sparkle) Hackl AC", tooltip: "Inline autocomplete starts with the first suggestion in a file. Click to turn off.", warning: false };
+  if (server.state === "resolving") {
+    const starting = server.detail.startsWith("Starting the local model");
+    return { text: starting ? "$(loading~spin) Hackl AC: starting model" : "$(loading~spin) Hackl AC", tooltip: server.detail, warning: false };
+  }
+  if (server.state === "unavailable") return { text: "$(circle-slash) Hackl AC", tooltip: `${server.detail} Click to retry.`, warning: true };
+  return { text: `$(sparkle-filled) ${server.text ? shortModelLabel(server.text) : "Hackl AC"}`, tooltip: `${server.detail} Click to turn off.`, warning: false };
+}
