@@ -16,6 +16,9 @@ import {
   ToolResult,
 } from "./tools";
 import type { DebugLog } from "./debugLog";
+import { commandLine } from "./commandPolicy";
+import { containsForeignToolCall } from "./foreignToolCalls";
+import type { ConversationMessage } from "./prompt";
 
 export type ToolRunner = (request: ToolRequest) => Promise<ToolResult>;
 
@@ -50,11 +53,27 @@ export interface ToolLoopOptions {
 export interface ToolLoopAnswer {
   content: string;
   reasoning?: string;
+  // The turn's tool calls and their results, for the conversation history.
+  transcript?: ConversationMessage[];
+}
+
+// Messages a finished turn adds to the history after the user's prompt.
+// Without the tool calls, a later turn sees earlier answers quoting command
+// output but no tool call, and the model imitates that by inventing output.
+export function historyMessages(answer: ToolLoopAnswer): ConversationMessage[] {
+  return [...(answer.transcript ?? []), { role: "assistant", content: answer.content }];
+}
+
+const HISTORY_RESULT_CHARS = 2000;
+
+function historyResult(message: string): string {
+  return message.length > HISTORY_RESULT_CHARS ? `${message.slice(0, HISTORY_RESULT_CHARS)}\n[... cut in the history]` : message;
 }
 
 export async function completeWithTools(options: ToolLoopOptions): Promise<ToolLoopAnswer> {
   const messages = [...options.messages];
   const toolHistory: ToolInteraction[] = [];
+  const transcript: ConversationMessage[] = [];
   const requestCounts = new Map<string, number>();
   const invalidToolCalls = new Map<string, number>();
   let compactions = 0;
@@ -110,6 +129,7 @@ export async function completeWithTools(options: ToolLoopOptions): Promise<ToolL
       const answer = {
         content: finalContent(text, toolHistory),
         reasoning: completion.reasoning || split.reasoning || undefined,
+        transcript,
       };
       options.debug?.("toolLoop.final", answer);
       return answer;
@@ -140,11 +160,13 @@ export async function completeWithTools(options: ToolLoopOptions): Promise<ToolL
       reason: result.ok ? undefined : failureReason(result.content),
     });
     options.debug?.("toolLoop.toolResult", { toolCalls, request, result });
-    messages.push({ role: "user", content: buildToolResultMessage(request, result) });
+    const resultMessage = buildToolResultMessage(request, result);
+    messages.push({ role: "user", content: resultMessage });
+    transcript.push({ role: "assistant", content }, { role: "user", content: historyResult(resultMessage) });
     reportTokenBudget(messages, options);
   }
 
-  return forceFinalAnswer(messages, toolHistory, options);
+  return { ...await forceFinalAnswer(messages, toolHistory, options), transcript };
 }
 
 interface ToolInteraction {
@@ -175,7 +197,7 @@ function toolArgs(request: AnyToolRequest): string {
     return request.path;
   }
   if (request.name === "run_command") {
-    return [request.cmd, ...(request.args ?? [])].join(" ");
+    return commandLine(request);
   }
   return request.query;
 }
@@ -238,7 +260,7 @@ function stripToolCalls(content: string): string {
 }
 
 function containsToolCall(content: string): boolean {
-  return /\bHACKL_TOOL\b/.test(content);
+  return /\bHACKL_TOOL\b/.test(content) || containsForeignToolCall(content);
 }
 
 function invalidToolResult(content: string): string {

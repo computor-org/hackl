@@ -1,7 +1,7 @@
 import * as http from "node:http";
 import * as crypto from "node:crypto";
 import { acceptUpgrade, OPEN, type WebSocketConnection } from "./websocket";
-import { runHacklPrompt, createNodeWorkspaceHost, EngineManager, queryEngineSession } from "@hackl/core";
+import { runHacklPrompt, historyMessages, displayHistory, createNodeWorkspaceHost, EngineManager, queryEngineSession } from "@hackl/core";
 import type {
   ChatBackend,
   McpManager,
@@ -243,7 +243,7 @@ function handleConnection(ws: WebSocketConnection, ctx: ConnectionContext): void
         history.pop();
         return;
       }
-      history.push({ role: "assistant", content: answer.content });
+      history.push(...historyMessages(answer));
     } catch (error) {
       history.pop();
       // runHacklPrompt already emitted an "error" event before throwing, unless
@@ -264,7 +264,7 @@ function handleConnection(ws: WebSocketConnection, ctx: ConnectionContext): void
     }
     switch (message.type) {
       case "ready":
-        send({ type: "history", entries: [...history] });
+        send({ type: "history", entries: displayHistory(history) });
         return;
       case "clear":
         controller?.abort();

@@ -68,3 +68,9 @@ test("git global options with values do not hide a destructive subcommand", () =
   assert.equal(result.decision, "ask");
   assert.equal(result.risky, true);
 });
+
+test("commandLine quotes arguments the way a POSIX shell reads them", () => {
+  const { commandLine } = require("../dist/commandPolicy.js");
+  assert.equal(commandLine({ name: "run_command", cmd: "python3", args: ["-c", "print(1 + 1)"] }), "python3 -c 'print(1 + 1)'");
+  assert.equal(commandLine({ name: "run_command", cmd: "echo", args: ["it's", "a.txt", ""] }), "echo 'it'\\''s' a.txt ''");
+});

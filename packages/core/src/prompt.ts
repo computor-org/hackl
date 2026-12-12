@@ -55,7 +55,10 @@ const YOLO_SYSTEM_PROMPT = [
   YOLO_TOOL_INSTRUCTIONS,
 ].join("\n");
 
-const MAX_HISTORY_MESSAGES = 8;
+// Turns of earlier conversation sent with a prompt. Only the most recent ones
+// keep their tool calls, which bounds the context they take.
+const MAX_HISTORY_TURNS = 4;
+const HISTORY_TURNS_WITH_TOOLS = 2;
 
 export interface BuildOptions {
   targets?: HacklTarget[];
@@ -163,9 +166,32 @@ function systemPrompt(mode: PromptMode): string {
 }
 
 function trimHistory(history: ConversationMessage[]): ChatMessage[] {
-  return history
-    .filter((message): message is ChatMessage => isChatRole(message.role) && message.content.trim() !== "")
-    .slice(-MAX_HISTORY_MESSAGES);
+  const turns: ChatMessage[][] = [];
+  for (const message of history) {
+    if (!isChatRole(message.role) || message.content.trim() === "") continue;
+    const chat = message as ChatMessage;
+    if (isTurnStart(chat) || !turns.length) turns.push([chat]);
+    else turns.at(-1)!.push(chat);
+  }
+  const kept = turns.slice(-MAX_HISTORY_TURNS);
+  return kept.flatMap((turn, index) => index >= kept.length - HISTORY_TURNS_WITH_TOOLS ? turn : withoutToolCalls(turn));
+}
+
+// A user message that is not a tool result starts a new turn.
+export function isTurnStart(message: ConversationMessage): boolean {
+  return message.role === "user" && !message.content.startsWith("HACKL_TOOL_RESULT");
+}
+
+// The history as a chat view shows it: prompts and answers, no tool calls.
+export function displayHistory(history: ConversationMessage[]): ConversationMessage[] {
+  return history.filter((message, index) =>
+    !(message.role === "user" && !isTurnStart(message))
+    && !(message.role === "assistant" && history[index + 1] && history[index + 1].role === "user" && !isTurnStart(history[index + 1])));
+}
+
+function withoutToolCalls(turn: ChatMessage[]): ChatMessage[] {
+  const last = turn.at(-1)!;
+  return turn.length > 2 && last.role === "assistant" ? [turn[0], last] : turn;
 }
 
 function isChatRole(role: string): role is ChatMessage["role"] {

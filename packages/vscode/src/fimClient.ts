@@ -117,7 +117,8 @@ export async function requestFim(options: FimClientOptions, request: FimRequest)
       prompt: options.support.template(prefix, suffix),
       max_tokens: request.maxTokens,
       temperature: 0.15,
-      // oMLX 0.7 ends generation at once on a bare newline stop; finalise() cuts lines here.
+      // oMLX before 0.8.5 ended generation at once on a bare newline stop;
+      // finalise() cuts lines here instead.
       stop: options.support.stop,
       stream: false,
       ...(options.model ? { model: options.model } : {}),

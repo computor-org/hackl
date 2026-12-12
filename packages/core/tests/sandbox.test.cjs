@@ -20,6 +20,9 @@ test("the wrapper substitutes the workspace and runs shell lines through /bin/sh
   const wsl = sandboxCommand("npm test && echo ok", [], true, "C:\\work\\repo", { mode: "wrapper", wrapper: ["wsl.exe", "--cd", "{cwd}", "-e"] }, fakeHost("win32"));
   assert.deepEqual([wsl.command, ...wsl.args], ["wsl.exe", "--cd", "C:\\work\\repo", "-e", "/bin/sh", "-c", "npm test && echo ok"]);
   assert.equal(wsl.shell, false);
+  // A shell line split into cmd and args runs whole, as spawn with shell: true did.
+  const split = sandboxCommand("echo", ["hi", "&&", "echo", "done"], true, "/w", { mode: "bwrap" }, fakeHost("linux", ["/usr/bin/bwrap"]));
+  assert.deepEqual(split.args.slice(-3), ["/bin/sh", "-c", "echo hi && echo done"]);
   const incus = sandboxCommand("make", ["-j4"], false, "/w", { mode: "wrapper", wrapper: ["incus", "exec", "ai", "--cwd", "{cwd}", "--"] }, fakeHost("linux"));
   assert.deepEqual([incus.command, ...incus.args], ["incus", "exec", "ai", "--cwd", "/w", "--", "make", "-j4"]);
   assert.throws(() => sandboxCommand("ls", [], false, "/w", { mode: "wrapper" }, fakeHost("linux")), /needs a wrapper command/);

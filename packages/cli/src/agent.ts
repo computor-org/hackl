@@ -8,6 +8,7 @@ import {
   requiresNonLocalEndpointApproval,
   detectCodex,
   pickAvailableModel,
+  historyMessages,
 } from "@hackl/core";
 import type {
   HacklConfig,
@@ -119,7 +120,8 @@ export interface RunTurnInput {
   signal?: AbortSignal;
 }
 
-export async function runTurn(ctx: AgentContext, input: RunTurnInput): Promise<string> {
+// Returns the messages the turn adds to the history after the prompt.
+export async function runTurn(ctx: AgentContext, input: RunTurnInput): Promise<ConversationMessage[]> {
   const { contextText, targets } = gatherContext({
     cwd: ctx.cwd,
     prompt: input.prompt,
@@ -144,7 +146,7 @@ export async function runTurn(ctx: AgentContext, input: RunTurnInput): Promise<s
     // The error event reached the terminal already; say it once.
     throw input.renderer.errorShown ? new ReportedError(error) : error;
   });
-  return answer.content;
+  return historyMessages(answer);
 }
 
 function selectServers(

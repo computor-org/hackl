@@ -811,7 +811,7 @@ async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
   });
   debug?.("prompt.answer", answer);
 
-  const result: ChatAnswer = { content: answer.content, reasoning: answer.reasoning };
+  const result: ChatAnswer = { content: answer.content, reasoning: answer.reasoning, transcript: answer.transcript };
   let createdAnnotations: HacklAnnotation[] = [];
   if (createAnnotations && annotationController) {
     const parsed = parseAnnotationsFromAnswer(answer.content, defaultUriForAnnotations(targets), { aiModel: target.model });
