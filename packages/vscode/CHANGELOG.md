@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3
+
+- Autocomplete in VS Code no longer spins forever: starting the local model runs once in the background, and typing, which cancels each suggestion request, no longer aborts it. The status bar shows the model start with Splash's or llama.cpp's own progress, and nothing spins before the first suggestion in a file.
+
 ## 0.9.2
 
 - Autocomplete in the middle of a line stays on that line: inside brackets it joins an argument the model spreads over several lines, as in `sum((x for x in values if x % 2 == 0))`, drops leading spaces the model adds, and drops a repeat of the text before the cursor (`area = area = ...`).

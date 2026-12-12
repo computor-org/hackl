@@ -39,8 +39,9 @@ func DefaultSettings() Settings {
 }
 
 // Target resolves the server once, when the first completion needs it,
-// from the configured FIM endpoint and model or the chat server.
-type Target func(ctx context.Context, endpoint, model string) (resolvedEndpoint, resolvedModel, key string, err error)
+// from the configured FIM endpoint and model or the chat server. progress
+// sees what starting a local server reports.
+type Target func(ctx context.Context, endpoint, model string, progress func(string)) (resolvedEndpoint, resolvedModel, key string, err error)
 
 const (
 	snippetFileChars = 200_000
@@ -57,7 +58,9 @@ type Server struct {
 	client   *fim.Client
 	failure  string
 	failedAt time.Time
-	cache    fim.Cache
+	// resolving is closed when the running resolution ends.
+	resolving chan struct{}
+	cache     fim.Cache
 	// modelEnds records that the model ended a FIM answer by itself. Chat
 	// models with FIM tokens often never do, so their blocks end early.
 	modelEnds bool
@@ -194,44 +197,77 @@ func (s *Server) status(state, text, detail string) {
 	s.conn.Notify("hackl/status", map[string]any{"state": state, "text": text, "detail": detail})
 }
 
+// ensureClient waits for the server, which one resolution finds or starts
+// in the background: a keystroke cancels its request, and starting a local
+// model takes minutes the first time, so a request only stops waiting.
 func (s *Server) ensureClient(ctx context.Context) (*fim.Client, error) {
 	s.mu.Lock()
 	c, failure, failedAt := s.client, s.failure, s.failedAt
-	s.mu.Unlock()
 	if c != nil {
+		s.mu.Unlock()
 		return c, nil
 	}
 	// A server that was not up yet, such as one an editor starts at the same
 	// time, is tried again instead of leaving autocomplete off for the session.
 	if failure != "" && time.Since(failedAt) < RetryAfter {
+		s.mu.Unlock()
 		return nil, fmt.Errorf("%s", failure)
 	}
-	s.status("resolving", "Hackl AC", "Resolving the autocomplete server and FIM support...")
+	if s.resolving == nil {
+		s.resolving = make(chan struct{})
+		go s.resolve(s.resolving)
+	}
+	wait := s.resolving
+	s.mu.Unlock()
+	select {
+	case <-wait:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client == nil {
+		return nil, fmt.Errorf("%s", s.failure)
+	}
+	return s.client, nil
+}
+
+func (s *Server) resolve(done chan struct{}) {
+	defer func() {
+		s.mu.Lock()
+		s.resolving = nil
+		s.mu.Unlock()
+		close(done)
+	}()
+	ctx := context.Background()
+	detail := "Resolving the autocomplete server and FIM support..."
+	s.status("resolving", "Hackl AC", detail)
 	s.mu.Lock()
 	want, wantModel := s.settings.Endpoint, s.settings.Model
 	s.mu.Unlock()
-	endpoint, model, key, err := s.target(ctx, want, wantModel)
+	progress := func(line string) {
+		s.status("resolving", "Hackl AC", "Starting the local model: "+strings.TrimSpace(line))
+	}
+	endpoint, model, key, err := s.target(ctx, want, wantModel, progress)
 	if err != nil {
 		s.fail(err.Error())
-		return nil, err
+		return
 	}
 	if ok := fim.CapableByName(model); ok != nil && !*ok {
 		msg := fmt.Sprintf("Autocomplete model %q is a chat-only family without FIM tokens. Set hackl.autocomplete.endpoint to a coder model.", model)
 		s.fail(msg)
-		return nil, fmt.Errorf("%s", msg)
+		return
 	}
 	root := fim.Root(endpoint)
 	support := fim.Detect(ctx, root, model, key)
 	if !support.Supported() {
 		s.fail(support.Reason)
-		return nil, fmt.Errorf("%s", support.Reason)
+		return
 	}
-	c = &fim.Client{Root: root, Endpoint: endpoint, Model: model, Key: key, Support: support}
 	s.mu.Lock()
-	s.client = c
+	s.client = &fim.Client{Root: root, Endpoint: endpoint, Model: model, Key: key, Support: support}
 	s.mu.Unlock()
 	s.status("ready", model, fmt.Sprintf("Inline autocomplete is on - %s - FIM %s.", model, support.Dialect))
-	return c, nil
 }
 
 func (s *Server) fail(msg string) {

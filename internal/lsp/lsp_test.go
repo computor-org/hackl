@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/computor-org/hackl/internal/jsonrpc"
 )
@@ -42,15 +43,20 @@ func (f *infill) server(t *testing.T, answer string) *httptest.Server {
 }
 
 func client(t *testing.T, endpoint string) *jsonrpc.Conn {
-	return clientFor(t, func(ctx context.Context, e, m string) (string, string, string, error) {
+	return clientFor(t, func(ctx context.Context, e, m string, _ func(string)) (string, string, string, error) {
 		return endpoint + "/v1", "qwen", "", nil
 	})
 }
 
-func clientFor(t *testing.T, target Target) *jsonrpc.Conn {
+func clientFor(t *testing.T, target Target, onNotify ...func(method string, params json.RawMessage)) *jsonrpc.Conn {
 	ar, bw := io.Pipe()
 	br, aw := io.Pipe()
-	c := jsonrpc.New(jsonrpc.Headers(ar, aw), func(ctx context.Context, m string, p json.RawMessage) (any, error) { return nil, nil })
+	c := jsonrpc.New(jsonrpc.Headers(ar, aw), func(ctx context.Context, m string, p json.RawMessage) (any, error) {
+		for _, f := range onNotify {
+			f(m, p)
+		}
+		return nil, nil
+	})
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(func() { cancel(); aw.Close(); bw.Close() })
 	go c.Run(ctx)
@@ -138,7 +144,7 @@ func TestAServerThatComesUpLaterIsUsed(t *testing.T) {
 	srv := f.server(t, "return n\n")
 	var mu sync.Mutex
 	up := false
-	c := clientFor(t, func(ctx context.Context, e, m string) (string, string, string, error) {
+	c := clientFor(t, func(ctx context.Context, e, m string, _ func(string)) (string, string, string, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if !up {
@@ -155,5 +161,52 @@ func TestAServerThatComesUpLaterIsUsed(t *testing.T) {
 	mu.Unlock()
 	if got := complete(t, c, "file:///w/f.py", 1, 4); got != "return n" {
 		t.Fatalf("%q", got)
+	}
+}
+
+// Starting a local model takes minutes the first time; a keystroke cancels
+// its completion request, but not the one start, whose progress shows.
+func TestCancelledRequestsDoNotAbortTheServerStart(t *testing.T) {
+	f := &infill{}
+	srv := f.server(t, "return n\n")
+	release := make(chan struct{})
+	var mu sync.Mutex
+	starts := 0
+	var statuses []string
+	c := clientFor(t, func(ctx context.Context, e, m string, progress func(string)) (string, string, string, error) {
+		mu.Lock()
+		starts++
+		mu.Unlock()
+		progress("Warming up · 7 of 16 steps")
+		<-release
+		return srv.URL + "/v1", "qwen", "", nil
+	}, func(method string, p json.RawMessage) {
+		if method != "hackl/status" {
+			return
+		}
+		var s struct{ Detail string }
+		json.Unmarshal(p, &s)
+		mu.Lock()
+		statuses = append(statuses, s.Detail)
+		mu.Unlock()
+	})
+	c.Notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": "file:///w/f.py", "languageId": "python", "version": 1, "text": "def f(n):\n    \n"}})
+	for i := 0; i < 3; i++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+		var res any
+		c.Call(ctx, "textDocument/inlineCompletion", map[string]any{"textDocument": map[string]any{"uri": "file:///w/f.py"}, "position": map[string]any{"line": 1, "character": 4}}, &res)
+		cancel()
+	}
+	close(release)
+	if got := complete(t, c, "file:///w/f.py", 1, 4); got != "return n" {
+		t.Fatalf("%q", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if starts != 1 {
+		t.Errorf("%d server starts", starts)
+	}
+	if !strings.Contains(strings.Join(statuses, "\n"), "Starting the local model: Warming up · 7 of 16 steps") {
+		t.Errorf("%q", statuses)
 	}
 }

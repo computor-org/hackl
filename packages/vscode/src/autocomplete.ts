@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import { readHacklConfig } from "./config";
 import { Rpc } from "./rpc";
 import { resolveBinary, startHackl } from "./binary";
-import { shortModelLabel } from "./shared";
+import { autocompleteStatusView, type AutocompleteServerStatus } from "./shared";
 
 // Inline autocomplete comes from `hackl lsp`, the binary's language server:
 // it keeps the documents, builds the fill-in-the-middle prompt with snippets
@@ -25,11 +25,7 @@ export function registerAutocomplete(
   controller.register();
 }
 
-interface ServerStatus {
-  state: "resolving" | "ready" | "unavailable";
-  text: string;
-  detail: string;
-}
+type ServerStatus = AutocompleteServerStatus;
 
 class AutocompleteController implements vscode.Disposable {
   private rpc?: Rpc;
@@ -219,24 +215,12 @@ class AutocompleteController implements vscode.Disposable {
   }
 
   private updateStatus(): void {
-    const enabled = readHacklConfig().autocomplete.enabled;
-    const server = this.serverStatus;
-    this.status.backgroundColor = undefined;
-    if (!enabled) {
-      this.status.text = "$(sparkle) Hackl AC";
-      this.status.tooltip = "Inline autocomplete is off. Click to enable.";
-    } else if (!server || server.state === "resolving") {
-      this.status.text = "$(loading~spin) Hackl AC";
-      this.status.tooltip = "Resolving autocomplete endpoint and FIM support...";
-    } else if (server.state === "unavailable") {
-      this.status.text = "$(circle-slash) Hackl AC";
-      this.status.tooltip = `${server.detail} Click to retry.`;
-      this.status.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
-    } else {
-      this.status.text = `$(sparkle-filled) ${server.text ? shortModelLabel(server.text) : "Hackl AC"}`;
-      this.status.tooltip = `${server.detail} Click to turn off.`;
-    }
+    const view = autocompleteStatusView(readHacklConfig().autocomplete.enabled, this.serverStatus);
+    this.status.text = view.text;
+    this.status.tooltip = view.tooltip;
+    this.status.backgroundColor = view.warning ? new vscode.ThemeColor("statusBarItem.warningBackground") : undefined;
   }
+
 }
 
 function wanted(document: vscode.TextDocument): boolean {
