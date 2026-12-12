@@ -421,7 +421,7 @@ func TestSplashRunsOnRecentAppleSiliconWithTheRightBuild(t *testing.T) {
 	}
 	q4, _ := FindModel("qwen4-35b-a3b-iq4")
 	argv := strings.Join(SplashArgs("/s", "/m/a-00001-of-00002.gguf", "/d", "", q4, Knobs{Host: "127.0.0.1", Port: 8080}), " ")
-	for _, want := range []string{"/s/install/launcher.py serve", "--model hackl/qwen4-35b-a3b-iq4", "--served-model-name qwen4-35b-a3b-iq4", "--draft-model /d", "--model-dir /m/a-00001-of-00002.gguf", "--port 8080", "--idle-release off", "--language-only"} {
+	for _, want := range []string{filepath.Join("/s", "install", "launcher.py") + " serve", "--model hackl/qwen4-35b-a3b-iq4", "--served-model-name qwen4-35b-a3b-iq4", "--draft-model /d", "--model-dir /m/a-00001-of-00002.gguf", "--port 8080", "--idle-release off", "--language-only"} {
 		if !strings.Contains(argv, want) {
 			t.Errorf("missing %q in %s", want, argv)
 		}
