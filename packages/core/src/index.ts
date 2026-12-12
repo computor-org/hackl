@@ -35,3 +35,4 @@ export * from "./instructions";
 export * from "./skills";
 export * from "./environment";
 export * from "./media";
+export * from "./lineRange";

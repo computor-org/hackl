@@ -314,12 +314,15 @@ test("completeWithTools does not stream prose-wrapped tool calls", async () => {
   assert.equal(answer.content, "I will inspect first.");
 });
 
-test("completeWithTools stops repeated identical tool calls before a high cap", async () => {
+test("completeWithTools warns about repeated identical calls and stops a loop that ignores the warning", async () => {
   let calls = 0;
+  let runs = 0;
+  const seen = [];
   const backend = {
-    async complete() {
+    async complete(messages) {
       calls += 1;
-      return { content: 'HACKL_TOOL {"name":"search_files","query":"emoji"}' };
+      seen.push(messages.at(-1).content);
+      return { content: '<tool_call>\n<function=search_files>\n<parameter=query>\nemoji\n</parameter>\n</function>\n</tool_call>' };
     },
   };
 
@@ -327,11 +330,32 @@ test("completeWithTools stops repeated identical tool calls before a high cap", 
     backend,
     messages: [{ role: "user", content: "search" }],
     maxToolCalls: 48,
-    runTool: async () => ({ ok: true, content: "No matches." }),
+    runTool: async () => { runs += 1; return { ok: true, content: "No matches." }; },
   });
 
-  assert.equal(calls, 4);
-  assert.match(answer.content, /Last tool result/);
+  assert.equal(runs, 2);
+  assert.match(seen[3], /exact call several times in a row/);
+  assert.equal(calls, 6);
+  assert.doesNotMatch(answer.content, /<tool_call>|<function=/);
+});
+
+test("a model that changes course after the warning keeps working", async () => {
+  const replies = [
+    'HACKL_TOOL {"name":"read_file","path":"a.f90"}',
+    'HACKL_TOOL {"name":"read_file","path":"a.f90"}',
+    'HACKL_TOOL {"name":"read_file","path":"a.f90"}',
+    'HACKL_TOOL {"name":"read_file","path":"a.f90","start_line":121,"end_line":240}',
+    "Found it.",
+  ];
+  const ran = [];
+  const answer = await completeWithTools({
+    backend: { async complete() { return { content: replies.shift() }; } },
+    messages: [{ role: "user", content: "read" }],
+    maxToolCalls: 20,
+    runTool: async (request) => { ran.push(request.start_line ?? 1); return { ok: true, content: "lines" }; },
+  });
+  assert.deepEqual(ran, [1, 1, 121]);
+  assert.equal(answer.content, "Found it.");
 });
 
 test("completeWithTools runs a streamed complete tool call without waiting for trailing text", async () => {

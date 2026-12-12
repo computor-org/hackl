@@ -13,6 +13,7 @@ import {
   locateEdit,
   overwriteRefusal,
   readMediaFile,
+  readLineRange,
   textEditsOf,
   fileExistsMessage,
 } from "@hackl/core";
@@ -50,23 +51,6 @@ export function createWorkspaceToolRunner(
 function isWithin(root: string, candidate: string): boolean {
   const relative = path.relative(path.normalize(root), candidate);
   return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
-}
-
-function readLineRange(linesSource: { lineCount: number; lineAt(line: number): { text: string } }, startLine: number, endLine: number, maxChars: number): string {
-  const lines: string[] = [];
-  let chars = 0;
-
-  for (let line = startLine; line <= endLine; line++) {
-    const text = linesSource.lineAt(line - 1).text;
-    chars += text.length + 1;
-    if (chars > maxChars) {
-      lines.push(`[truncated after ${maxChars} characters]`);
-      break;
-    }
-    lines.push(`${line}: ${text}`);
-  }
-
-  return lines.join("\n");
 }
 
 export function createVsCodeWorkspaceHost(): WorkspaceToolHost {

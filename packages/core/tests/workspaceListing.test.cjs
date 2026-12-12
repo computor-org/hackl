@@ -111,3 +111,14 @@ test("search_files refusal names the modes that allow it", async () => {
     );
   });
 });
+
+test("read_file says which lines of how many it returned and where to read on", () => {
+  const { readLineRange } = require("../dist/lineRange.js");
+  const lines = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`);
+  const source = { lineCount: lines.length, lineAt: (i) => ({ text: lines[i] }) };
+  const window = readLineRange(source, 1, 120, 100000);
+  assert.match(window, /^1: line 1\n/);
+  assert.match(window, /\[lines 1-120 of 300; read on with start_line=121, or search_files for a name\]$/);
+  assert.match(readLineRange(source, 1, 300, 60), /\[lines 1-8 of 300; read on with start_line=9/);
+  assert.doesNotMatch(readLineRange(source, 241, 300, 100000), /read on/);
+});

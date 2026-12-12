@@ -1,3 +1,4 @@
+import { readLineRange } from "./lineRange";
 import { readMediaFile } from "./media";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
@@ -229,23 +230,6 @@ async function addNodeTextMatches(
       return;
     }
   }
-}
-
-function readLineRange(linesSource: { lineCount: number; lineAt(line: number): { text: string } }, startLine: number, endLine: number, maxChars: number): string {
-  const lines: string[] = [];
-  let chars = 0;
-
-  for (let line = startLine; line <= endLine; line++) {
-    const text = linesSource.lineAt(line - 1).text;
-    chars += text.length + 1;
-    if (chars > maxChars) {
-      lines.push(`[truncated after ${maxChars} characters]`);
-      break;
-    }
-    lines.push(`${line}: ${text}`);
-  }
-
-  return lines.join("\n");
 }
 
 function resolveNodePath(root: string, requestPath: string): ResolvedNodePath {

@@ -142,9 +142,17 @@ export async function completeWithTools(options: ToolLoopOptions): Promise<ToolL
     const signature = toolSignature(request);
     repeated = signature === lastSignature ? repeated + 1 : 1;
     lastSignature = signature;
-    if (repeated > 2) {
+    if (repeated > REPEAT_LIMIT) {
       options.debug?.("toolLoop.repeatedToolRequest", { toolCalls, request, repeated });
       break;
+    }
+    // A third identical call in a row gets its result withheld and a hint,
+    // so the model can change course; only a loop that ignores it ends the turn.
+    if (repeated > 2) {
+      options.debug?.("toolLoop.repeatedToolWarning", { toolCalls, request, repeated });
+      messages.push({ role: "user", content: repeatedCallResult(request) });
+      reportTokenBudget(messages, options);
+      continue;
     }
     if (toolCalls === options.maxToolCalls) {
       options.debug?.("toolLoop.toolLimit", { toolCalls, request });
@@ -260,8 +268,26 @@ function finalContent(answer: string, toolHistory: ToolInteraction[]): string {
   return `I ran ${formatToolRequest(last.request)}, but the model did not provide a final answer. Last tool result:\n${last.result.content}`;
 }
 
+// The forced answer must not end in a call the turn will not run, in any of
+// the formats the parser reads.
 function stripToolCalls(content: string): string {
-  return content.replace(/HACKL_TOOL\s*\{[\s\S]*?\}/g, "").trim();
+  return content
+    .replace(/HACKL_TOOL\s*\{[\s\S]*?\}/g, "")
+    .replace(/<tool_call>[\s\S]*?(?:<\/tool_call>|$)/g, "")
+    .replace(/<tool_use>[\s\S]*?(?:<\/tool_use>|$)/g, "")
+    .replace(/<function=[\s\S]*?(?:<\/function>|$)/g, "")
+    .trim();
+}
+
+const REPEAT_LIMIT = 4;
+
+function repeatedCallResult(request: AnyToolRequest): string {
+  return [
+    `HACKL_TOOL_RESULT ${request.name} error`,
+    "",
+    "You made this exact call several times in a row; its result is above and will not change.",
+    "Change the arguments (another line range, path or query), take the next step, or answer.",
+  ].join("\n");
 }
 
 function containsToolCall(content: string): boolean {
