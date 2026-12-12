@@ -2,14 +2,16 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 
 	"github.com/computor-org/hackl/internal/acp"
 	"github.com/computor-org/hackl/internal/app"
+	"github.com/computor-org/hackl/internal/chat"
 	"github.com/computor-org/hackl/internal/config"
 	"github.com/computor-org/hackl/internal/engine"
+	"github.com/computor-org/hackl/internal/fim"
+	"github.com/computor-org/hackl/internal/lsp"
 	"github.com/computor-org/hackl/internal/tools"
 )
 
@@ -49,4 +51,44 @@ func ACP(a Args) (int, error) {
 }
 
 // LSP serves inline completion on stdio.
-func LSP(a Args) (int, error) { return 1, errors.New("lsp is not ported yet") }
+func LSP(a Args) (int, error) {
+	var lease *engine.Lease
+	defer func() {
+		if lease != nil {
+			lease.Release()
+		}
+	}()
+	cwd, _ := os.Getwd()
+	target := func(ctx context.Context, endpoint, model string) (string, string, string, error) {
+		s := config.Load(cwd)
+		key := s.APIKey
+		if endpoint != "" {
+			// The chat key is not sent to a separate FIM server.
+			if fim.Root(endpoint) != fim.Root(chat.NormalizeEndpoint(s.Endpoint)) {
+				key = ""
+			}
+			s.Endpoint, s.EndpointConfigured, s.Model = endpoint, true, model
+		} else if !s.EndpointConfigured {
+			if engine.DetectServer(ctx) == nil {
+				l, err := engine.Acquire(ctx, engine.AcquireOptions{Kind: "editor", HostCommand: HostCommand()})
+				if err != nil {
+					return "", "", "", err
+				}
+				lease = l
+				s.Endpoint, s.EndpointConfigured = l.Status.Endpoint, l.Status.Endpoint != ""
+			}
+		}
+		t, err := engine.ResolveTarget(ctx, s.Endpoint, s.EndpointConfigured, s.Model, key, nil)
+		if err != nil {
+			return "", "", "", err
+		}
+		if t.Model == engine.DefaultChatModel {
+			t.Model = ""
+		}
+		return t.Endpoint, t.Model, key, nil
+	}
+	if err := lsp.Serve(context.Background(), os.Stdin, os.Stdout, target); err != nil {
+		return 1, err
+	}
+	return 0, nil
+}
