@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -365,5 +366,24 @@ func TestFromModelsPrefersLoadedWindow(t *testing.T) {
 		if got := fromModels([]byte(body)); got != want {
 			t.Errorf("fromModels(%s) = %d, want %d", body, got, want)
 		}
+	}
+}
+
+// A gateway such as Slopgate lists its models only for a client with its key.
+func TestContextTokensSendsKey(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer secret" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path == "/v1/models" {
+			fmt.Fprint(w, `{"data":[{"id":"qwen","context_length":262144}]}`)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+	if n := ContextTokens(context.Background(), srv.URL+"/v1", "qwen", "secret"); n != 262144 {
+		t.Fatalf("ContextTokens = %d, want 262144", n)
 	}
 }

@@ -12,14 +12,14 @@ import (
 // DetectVision reports whether the server's model takes images: llama.cpp
 // says so in /props, several servers list "vision" or "multimodal" among a
 // model's capabilities. nil when the server says neither.
-func DetectVision(ctx context.Context, endpoint, model string) *bool {
+func DetectVision(ctx context.Context, endpoint, model, key string) *bool {
 	base := strings.TrimSuffix(strings.TrimRight(endpoint, "/"), "/v1")
 	var props struct {
 		Modalities struct {
 			Vision *bool `json:"vision"`
 		} `json:"modalities"`
 	}
-	if getJSON(ctx, base+"/props", &props) && props.Modalities.Vision != nil {
+	if getJSON(ctx, base+"/props", key, &props) && props.Modalities.Vision != nil {
 		return props.Modalities.Vision
 	}
 	type entry struct {
@@ -30,7 +30,7 @@ func DetectVision(ctx context.Context, endpoint, model string) *bool {
 		Data   []entry `json:"data"`
 		Models []entry `json:"models"`
 	}
-	if !getJSON(ctx, base+"/v1/models", &listing) {
+	if !getJSON(ctx, base+"/v1/models", key, &listing) {
 		return nil
 	}
 	entries := append(listing.Data, listing.Models...)
@@ -51,12 +51,15 @@ func DetectVision(ctx context.Context, endpoint, model string) *bool {
 	return &v
 }
 
-func getJSON(ctx context.Context, url string, v any) bool {
+func getJSON(ctx context.Context, url, key string, v any) bool {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return false
+	}
+	if k := strings.TrimSpace(key); k != "" {
+		req.Header.Set("Authorization", "Bearer "+k)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

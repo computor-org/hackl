@@ -161,7 +161,7 @@ func TestVisionIsReadFromPropsOrCapabilities(t *testing.T) {
 		}
 	}))
 	defer props.Close()
-	if v := DetectVision(context.Background(), props.URL+"/v1", ""); v == nil || !*v {
+	if v := DetectVision(context.Background(), props.URL+"/v1", "", ""); v == nil || !*v {
 		t.Error("props")
 	}
 	caps := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -172,10 +172,10 @@ func TestVisionIsReadFromPropsOrCapabilities(t *testing.T) {
 		w.WriteHeader(404)
 	}))
 	defer caps.Close()
-	if v := DetectVision(context.Background(), caps.URL, "b"); v == nil || !*v {
+	if v := DetectVision(context.Background(), caps.URL, "b", ""); v == nil || !*v {
 		t.Error("capabilities b")
 	}
-	if v := DetectVision(context.Background(), caps.URL, "a"); v == nil || *v {
+	if v := DetectVision(context.Background(), caps.URL, "a", ""); v == nil || *v {
 		t.Error("capabilities a")
 	}
 }

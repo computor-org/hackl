@@ -270,7 +270,7 @@ func ProbeAll(ctx context.Context, candidates []Candidate, key string) []ProbeRe
 			r := ProbeResult{Candidate: c.Name, Endpoint: c.Endpoint}
 			if p := probe(ctx, c.Endpoint, key, probeTimeout); p != nil {
 				r.OK, r.Endpoint, r.Model = true, p.endpoint, p.model
-				r.Ctx = ContextTokens(ctx, p.endpoint, "")
+				r.Ctx = ContextTokens(ctx, p.endpoint, "", key)
 			}
 			r.LatencyMS = time.Since(start).Milliseconds()
 			out[i] = r
@@ -281,16 +281,17 @@ func ProbeAll(ctx context.Context, candidates []Candidate, key string) []ProbeRe
 }
 
 // ContextTokens reads the server's context size from llama.cpp's /props,
-// LM Studio's loaded context, or a model listing; 0 when none says.
-func ContextTokens(ctx context.Context, endpoint, preferred string) int {
+// LM Studio's loaded context, or a model listing; 0 when none says. Gateways
+// such as Slopgate list models only for a client with its key.
+func ContextTokens(ctx context.Context, endpoint, preferred, key string) int {
 	base := chat.NormalizeEndpoint(endpoint)
 	root := strings.TrimSuffix(base, "/v1")
 	for _, u := range []string{base + "/props", root + "/props"} {
-		if n := fetchNumber(ctx, u, fromProps); n > 0 {
+		if n := fetchNumber(ctx, u, key, fromProps); n > 0 {
 			return n
 		}
 	}
-	if n := fetchNumber(ctx, root+"/api/v0/models", func(b []byte) int {
+	if n := fetchNumber(ctx, root+"/api/v0/models", key, func(b []byte) int {
 		var p struct {
 			Data []struct {
 				ID     string  `json:"id"`
@@ -316,11 +317,11 @@ func ContextTokens(ctx context.Context, endpoint, preferred string) int {
 	}); n > 0 {
 		return n
 	}
-	return fetchNumber(ctx, base+"/models", fromModels)
+	return fetchNumber(ctx, base+"/models", key, fromModels)
 }
 
-func fetchNumber(ctx context.Context, u string, extract func([]byte) int) int {
-	resp, body, err := get(ctx, u, "", probeTimeout)
+func fetchNumber(ctx context.Context, u, key string, extract func([]byte) int) int {
+	resp, body, err := get(ctx, u, key, probeTimeout)
 	if err != nil || resp.StatusCode != 200 {
 		return 0
 	}

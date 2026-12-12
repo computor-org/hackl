@@ -95,8 +95,8 @@ func Open(ctx context.Context, o Options) (*App, error) {
 		}
 		backend = chat.New(cfg)
 		remote = engine.NonLocal(endpoint)
-		contextTokens = ContextWindow(s.ContextTokens, engine.ContextTokens(ctx, endpoint, model))
-		vision = chat.DetectVision(ctx, endpoint, model)
+		contextTokens = ContextWindow(s.ContextTokens, engine.ContextTokens(ctx, endpoint, model, s.APIKey))
+		vision = chat.DetectVision(ctx, endpoint, model, s.APIKey)
 	}
 	sb := sandbox.FromEnv(sandbox.Parse(s.Sandbox, sandbox.Default))
 	if o.SandboxMode != "" {
