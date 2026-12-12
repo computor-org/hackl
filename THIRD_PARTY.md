@@ -25,7 +25,7 @@ text here and in the copied file's header.
 ## Bundled runtime dependencies
 
 The `hackl` program is built from Go's standard library alone (BSD-3-Clause,
-Copyright (c) 2009 The Go Authors); its binaries include the Go runtime. It
+Copyright (c) 2009 The Go Authors), and its binaries include the Go runtime. It
 embeds the web UI in `web/`, which loads these files from `web/vendor`, shipped
 unchanged as the packages publish them:
 

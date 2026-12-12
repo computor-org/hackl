@@ -158,7 +158,7 @@ Skills are folders with a `SKILL.md` whose front matter has a `name` and a
 when a task matches it.
 
 MCP servers in the `mcp` block of `~/.config/hackl/config.json` serve the CLI,
-the web UI and the editors; in VS Code `hackl.mcp` adds to them:
+the web UI and the editors, and in VS Code `hackl.mcp` adds to them:
 
 ```json
 { "mcp": { "search": { "type": "local", "command": ["my-mcp-server", "--stdio"] } } }
@@ -176,7 +176,7 @@ Codex or a hosted endpoint Hackl refuses the turn before anything is sent.
 
 With servers that support native tool calls (llama.cpp with `--jinja`, oMLX,
 LM Studio, hosted APIs), the model calls tools natively and may call several
-at once; reads and searches of one answer run in parallel. Other servers get
+at once, and reads and searches of one answer run in parallel. Other servers get
 Hackl's text protocol (`HACKL_TOOL {...}`), and Hackl switches to it by itself
 when a server refuses tool definitions. `"toolCalls": "text"` in the config
 or `HACKL_TOOL_CALLS=text` forces the text protocol.
@@ -288,7 +288,7 @@ of `~/.config/hackl/config.json`) runs the MLX build of the model in
 `brew install jundot/omlx/omlx`.
 
 Hackl downloads models from Hugging Face itself, resuming an interrupted
-download; `HF_TOKEN` is sent when set. `hackl models` lists the catalog and
+download, and sends `HF_TOKEN` when it is set. `hackl models` lists the catalog and
 names the recommended model for this machine.
 
 VS Code starts or joins the session on demand. Use **Hackl: Local Server:

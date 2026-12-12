@@ -55,7 +55,7 @@ frontends. Scope is open; weigh new directions on their merits.
 
 Managed local engine: `internal/engine` probes hardware, recommends a
 model, installs/adopts and supervises llama.cpp, or oMLX on Apple Silicon. `hackl serve [model]` is the
-explicit foreground owner; ordinary CLI and editor clients share one
+explicit foreground owner, and ordinary CLI and editor clients share one
 lease-based automatic session that exits after the last client. The first
 starter owns the model and launch state. No installed service or tray process
 is used. VS Code's global `hackl.engine.enabled` setting persists independently
@@ -109,8 +109,8 @@ npm ci && npm test              # the VS Code extension
 npm run test:ui                 # web UI and chat view in Chromium
 ```
 
-Do not invent build commands when these exist. `go.mod` requires no module;
-keep it so.
+Do not invent build commands when these exist. `go.mod` requires no module,
+and it stays so.
 
 After a change or a release, rebuild and reinstall the `hackl` on PATH so it
 matches the source:
@@ -120,7 +120,7 @@ go build -o "$(command -v hackl)" ./cmd/hackl
 ```
 
 Updating the VS Code extension (`code --install-extension`) does not update the
-`hackl` on PATH; do both.
+`hackl` on PATH, so do both.
 
 ## Git Rules
 

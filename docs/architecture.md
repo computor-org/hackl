@@ -18,7 +18,7 @@ The packages under `internal/`:
   the lease coordinator.
 - `prompt` assembles the system prompt, instructions, skills and editor context.
 - `agent` owns the tool loop: native calls, several per answer, with reads and
-  searches of one answer run in parallel; the text protocol as fallback.
+  searches of one answer run in parallel, and the text protocol as fallback.
 - `tools`, `edit`, `policy` and `sandbox` own file tools, edit matching, the
   command policy and isolation; `mcp` the MCP client; `checkpoint` undo.
 - `fim` and `lsp` own inline completion; `acp` and `server` the editor and web

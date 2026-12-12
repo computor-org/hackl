@@ -1,6 +1,6 @@
 {
   "name": "hackl-monorepo",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "Hackl: local-first AI coding agent. Go core in this module, VS Code extension in packages/vscode.",
   "license": "MIT",
   "private": true,
