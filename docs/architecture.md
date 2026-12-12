@@ -1,14 +1,28 @@
 # Hackl Foundation
 
-Hackl is a local-first VS Code chat extension over OpenAI-compatible backends.
-The durable foundation is independent of the current chat surface:
+Hackl is one Go program, `hackl`, built from the standard library alone. Every
+frontend runs the same agent through it:
 
-- `ChatBackend` owns the OpenAI-compatible `/chat/completions` contract.
-- `resolveChatTarget` owns endpoint discovery and loaded-model resolution.
-- `buildHacklMessages` owns prompt assembly from editor metadata, context
-  targets, annotation options, and transcript.
-- `completeWithTools` owns the Qwen-friendly tool loop.
-- `ChatViewProvider` is the current UI shell only.
+| Frontend | Speaks to the agent through |
+| --- | --- |
+| CLI (`hackl`, `hackl review`) | the agent package directly |
+| Web UI (`hackl serve`) | a loopback WebSocket, `internal/server` |
+| VS Code, Zed, other ACP clients | the Agent Client Protocol on stdio, `hackl acp` |
+| Inline completion in any LSP client | `textDocument/inlineCompletion`, `hackl lsp` |
+
+The packages under `internal/`:
+
+- `chat` owns the OpenAI-compatible `/chat/completions` contract, native tool
+  calls included, and `codex` the Codex app-server backend.
+- `engine` owns endpoint discovery, the managed llama.cpp or oMLX server and
+  the lease coordinator.
+- `prompt` assembles the system prompt, instructions, skills and editor context.
+- `agent` owns the tool loop: native calls, several per answer, with reads and
+  searches of one answer run in parallel; the text protocol as fallback.
+- `tools`, `edit`, `policy` and `sandbox` own file tools, edit matching, the
+  command policy and isolation; `mcp` the MCP client; `checkpoint` undo.
+- `fim` and `lsp` own inline completion; `acp` and `server` the editor and web
+  protocols; `jsonrpc` the JSON-RPC connection they share.
 
 Hackl's broader product role is the missing local Copilot layer: a policy-safe
 VS Code assistant that grows from chat into autocomplete, edit mode, and agent
@@ -60,11 +74,11 @@ this phase. A generic Bearer token for OpenAI-compatible gateways is supported
 
 ## Managed local engine
 
-`@hackl/engine` (in `@hackl/core`) is one manager shared by the CLI, the VS Code
-extension host, and the server. It probes hardware (`probeSystem`), recommends a
-model (`recommendModel`, the largest catalog model with FIM tokens that fits),
-resolves or downloads a pinned, sha256-verified llama.cpp binary, pulls a GGUF
-into the shared cache, and supervises the process. An older managed build is
+`internal/engine` is one manager shared by the CLI, the editors and the web
+server. It probes hardware, recommends a model (the largest catalog model with
+FIM tokens that fits), resolves or downloads a pinned, sha256-verified llama.cpp
+build, downloads a GGUF from Hugging Face into the shared cache, and supervises
+the process. An older managed build is
 replaced by the pinned one on the next start that may download. On Apple
 Silicon the `omlx` runtime starts oMLX with the MLX build of the model instead.
 
@@ -73,9 +87,9 @@ n-cpu-moe, KV quant, flash-attn, sampler preset, MTP and mmproj) from the probe.
 Models with an n-gram table (Qwen4) add `--load-mode mmap --lazy-mode on -ot
 per_layer_token_embd=CPU`, so the table is read from the SSD per token instead
 of staying resident.
-A versioned per-user socket or Windows named-pipe coordinator atomically elects
-one owner. `hackl serve` hosts it in the foreground, while CLI, VS Code, and desktop
-clients use heartbeating leases. An automatic host stops after its last lease,
+A versioned per-user Unix socket coordinator (Windows 10 and later have Unix
+sockets too) atomically elects one owner. `hackl serve` hosts it in the
+foreground, while CLI and editor clients use heartbeating leases. An automatic host stops after its last lease,
 while a foreground host stops only on its terminal signal. Model and launch
 state never change under a live owner.
 
@@ -318,25 +332,30 @@ Marketplace does not accept SemVer suffixes:
 - `0.4.x`: stable.
 
 `scripts/release-channel.mjs` validates the package version, GitHub tag, and
-GitHub pre-release flag. `npm run package:vsix` automatically adds the
-Marketplace pre-release marker for odd minor versions. After the GitHub release
-artifacts pass, `npm run publish:marketplace` publishes the same VSIX using
-`VSCE_PAT` when set or the current Microsoft Entra credential otherwise.
+GitHub pre-release flag. `npm run package:vsix` builds `hackl` for six platforms
+(Linux, macOS and Windows on x64 and arm64) and packs one VSIX per platform
+with its binary, adding the Marketplace pre-release marker for odd minor
+versions. After the GitHub release artifacts pass, `npm run
+publish:marketplace` publishes the same VSIX files using `VSCE_PAT` when set or
+the current Microsoft Entra credential otherwise.
 
 ## Gates
 
 Required local gates:
 
 ```bash
+go vet ./... && go test ./...
 npm test
 npm run test:coverage
+npm run test:ui
 npm run test:extension
 npm run package:vsix
-npm run smoke:openai -- http://127.0.0.1:8080/v1
 ```
 
-CI runs coverage, extension-host smoke, and VSIX packaging. Release builds run
-the same checks and upload the generated VSIX to the GitHub release.
+CI runs the Go tests on Linux, macOS and Windows, the extension's tests and
+coverage, the browser and extension-host smoke tests, and VSIX packaging.
+Release builds run the same checks and upload the binaries, the VSIX files and
+`SHA256SUMS` to the GitHub release.
 
 ## References
 

@@ -18,8 +18,9 @@ servers on their default ports:
 | Strata | 8095 | yes | no, use a separate FIM server |
 | Ollama | 11434 | yes | untested |
 
-The agent backend is shared between a VS Code extension and a terminal
-CLI, and both expose Model Context Protocol (MCP) tools.
+Hackl is one program, `hackl`, built from Go's standard library alone. The
+terminal CLI, the web UI, the VS Code extension and other editors all run the
+same agent, and all of them can use Model Context Protocol (MCP) tools.
 
 ## Purpose
 
@@ -36,11 +37,11 @@ MCP tools for everyday work outside any course.
 
 - **VS Code:** install
   [computor-org.hackl](https://marketplace.visualstudio.com/items?itemName=computor-org.hackl).
-- **Desktop:** download the build for your platform from
-  [GitHub Releases](https://github.com/computor-org/hackl/releases).
-- **CLI:** download `hackl-<version>.js` from the same release. It requires
-  Node.js 22 or newer. Run it with `node hackl-<version>.js`. On macOS or Linux
-  you can rename it to `hackl`, mark it executable, and put it on `PATH`.
+  The extension carries the `hackl` program for your platform.
+- **CLI, web UI, other editors:** download `hackl-<version>-<os>-<arch>` from
+  [GitHub Releases](https://github.com/computor-org/hackl/releases), rename it
+  to `hackl` (`hackl.exe` on Windows) and put it on `PATH`. It needs nothing
+  else installed.
 
 Leave the endpoint empty to use Hackl's managed local engine. See the
 [llama.cpp setup](docs/setup-llamacpp.md) or connect
@@ -105,7 +106,7 @@ Incus container:
 }
 ```
 
-These settings live in `~/.config/hackl/config.json` (CLI, WebUI, desktop) or in
+These settings live in `~/.config/hackl/config.json` (CLI, web UI, editors) or in
 the VS Code user settings `hackl.sandbox.*` and `hackl.privatePaths`. A
 repository's own `.hackl/config.json` or `.vscode/settings.json` cannot change
 them. `--sandbox off|auto|bwrap|seatbelt|wrapper` overrides the mode for one CLI
@@ -157,7 +158,7 @@ Skills are folders with a `SKILL.md` whose front matter has a `name` and a
 when a task matches it.
 
 MCP servers in the `mcp` block of `~/.config/hackl/config.json` serve the CLI,
-the web UI, the desktop app and VS Code, where `hackl.mcp` adds to them:
+the web UI and the editors; in VS Code `hackl.mcp` adds to them:
 
 ```json
 { "mcp": { "search": { "type": "local", "command": ["my-mcp-server", "--stdio"] } } }
@@ -171,23 +172,19 @@ session or always.
 A workspace under one of the `privatePaths` works only with a local model. With
 Codex or a hosted endpoint Hackl refuses the turn before anything is sent.
 
-## Packages
+## Tool calls
 
-This repository is an npm workspace.
+With servers that support native tool calls (llama.cpp with `--jinja`, oMLX,
+LM Studio, hosted APIs), the model calls tools natively and may call several
+at once; reads and searches of one answer run in parallel. Other servers get
+Hackl's text protocol (`HACKL_TOOL {...}`), and Hackl switches to it by itself
+when a server refuses tool definitions. `"toolCalls": "text"` in the config
+or `HACKL_TOOL_CALLS=text` forces the text protocol.
 
-| Package | Description |
-| --- | --- |
-| [`@hackl/core`](packages/core) | Frontend-agnostic agent loop, tools, backends, MCP client, and session. |
-| [`@hackl/protocol`](packages/protocol) | Client/server WebSocket wire types shared by the server and the web UI. |
-| [`@hackl/server`](packages/server) | Internal localhost WebSocket server used by `hackl serve` and desktop. |
-| [`@hackl/webui`](packages/webui) | The shared browser/desktop chat UI, dependency-free, talking to the server. |
-| [`hackl` (VS Code)](packages/vscode) | In-editor chat with capability modes and Git-anchored annotations, plus inline autocomplete. |
-| [`@hackl/cli`](packages/cli) | The `hackl` terminal frontend: one-shot, REPL, and NDJSON. |
+## Web UI
 
-## Web GUI
-
-`hackl serve` runs the same agent loop as the CLI and extension behind a
-loopback WebSocket and serves the shared web UI:
+`hackl serve` runs the agent behind a loopback WebSocket and serves the web
+UI, with Markdown and LaTeX rendering and image attachments:
 
 ```bash
 hackl serve --open
@@ -196,22 +193,49 @@ hackl serve --open
 It binds `127.0.0.1` only and prints a one-time URL carrying an auth token, and the
 server immediately swaps the token into an `HttpOnly` cookie and redirects, so it
 never lingers in the address bar. All five modes are available (default agent), and
-yolo requires `--allow-yolo`. The same UI is the basis for the desktop app. See
-[`SECURITY.md`](SECURITY.md).
+yolo requires `--allow-yolo`. See [`SECURITY.md`](SECURITY.md).
+
+## Editors
+
+`hackl acp` speaks the [Agent Client Protocol](https://agentclientprotocol.com)
+on stdin and stdout, and `hackl lsp` serves inline completion over the Language
+Server Protocol. The VS Code extension uses both. In Zed, add Hackl as an agent
+server:
+
+```json
+{ "agent_servers": { "Hackl": { "command": "hackl", "args": ["acp"] } } }
+```
+
+In Neovim 0.12, `hackl lsp` gives inline completion:
+
+```lua
+vim.lsp.config("hackl", { cmd = { "hackl", "lsp" }, filetypes = { "python", "c", "cpp", "fortran", "go", "rust", "lua" } })
+vim.lsp.enable("hackl")
+vim.lsp.inline_completion.enable(true)
+```
+
+Neovim plugins that speak ACP, such as CodeCompanion, run Hackl's agent with
+`hackl acp`.
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| [`cmd/hackl`](cmd/hackl), [`internal`](internal) | The Go program: agent loop, tools, sandbox, MCP client, engine, CLI, web server, ACP and LSP servers. |
+| [`web`](web) | The web UI, plain JavaScript with markdown-it and KaTeX vendored, embedded into the binary. |
+| [`packages/vscode`](packages/vscode) | The VS Code extension: chat view, annotations, status bar; a client of `hackl acp` and `hackl lsp`. |
 
 ## Build and test
 
 ```bash
-npm install
-npm run build      # build every package
-npm test           # run the full workspace test suite
-npm run build:cli  # bundle the standalone CLI
-npm run package:vsix
+go build ./cmd/hackl   # the program
+go test ./...          # the Go tests
+npm ci && npm test     # the extension's tests
+npm run test:ui        # web UI and chat view in Chromium
+npm run package:vsix   # one VSIX per platform, with its binary, in release/
 ```
 
-The CLI and the VS Code extension are esbuild bundles with no runtime
-`node_modules`. The MCP client and the WebUI's WebSocket server are Hackl's own
-code, so neither artifact carries a third-party Node package.
+`go.mod` requires no module, and the extension ships no `node_modules`.
 
 ## Managed local engine
 
@@ -225,16 +249,16 @@ machine, all on localhost:
   hackl models remove <model>  # reclaim managed model storage
 ```
 
-`hackl serve` stays in the foreground and Ctrl+C stops it. Ordinary CLI, VS Code,
-and desktop clients share one temporary background session, which exits when the
+`hackl serve` stays in the foreground and Ctrl+C stops it. Ordinary CLI and
+editor clients share one temporary background session, which exits when the
 last clean client leaves or about ten seconds after crashed clients stop
 heartbeating. The first starter owns the model and launch settings. There is no
 installed service, login task, or tray process.
 
 The managed server binds `127.0.0.1` by default, and `--allow-remote` opts into
-`0.0.0.0`. `hackl serve` prints both Hackl's UI and llama.cpp's own WebUI.
+`0.0.0.0`.
 
-`recommendModel` picks the largest catalog model that fits the memory, and among
+The recommendation is the largest catalog model that fits the memory, and among
 those only models with FIM tokens, because autocomplete reuses the chat model.
 The workflow decides between the strongest agent model and a Coder model for
 autocomplete and chat about code without agent work (`--workflow completion` or
@@ -263,10 +287,9 @@ of `~/.config/hackl/config.json`) runs the MLX build of the model in
 [oMLX](https://github.com/jundot/omlx) instead of llama.cpp. Install oMLX with
 `brew install jundot/omlx/omlx`.
 
-Model downloads use the Hugging Face CLI (`brew install huggingface-cli` or
-`uv tool install "huggingface_hub[cli]"`). `hackl models` lists the catalog,
-names the recommended model for this machine and says which of these tools is
-missing.
+Hackl downloads models from Hugging Face itself, resuming an interrupted
+download; `HF_TOKEN` is sent when set. `hackl models` lists the catalog and
+names the recommended model for this machine.
 
 VS Code starts or joins the session on demand. Use **Hackl: Local Server:
 Download Model** to prefetch a model with confirmation, visible progress, and
@@ -289,8 +312,8 @@ hackl --endpoint https://openrouter.ai/api/v1 --model qwen/qwen3-coder:free "exp
 
 In VS Code, set `hackl.endpoint` and `hackl.model`, then run `Hackl: Set API
 Key`. The key is stored in VS Code SecretStorage, never in settings.json. Free
-models are rate-limited, and Hackl spends one request per tool call, so deep
-Agent or Yolo turns can exhaust a daily quota. See
+models are rate-limited, and deep Agent or Yolo turns spend many requests, so
+they can exhaust a daily quota. See
 [`docs/setup-openrouter.md`](docs/setup-openrouter.md).
 
 ## Codex backend (optional)
@@ -307,7 +330,7 @@ hackl --codex --model <codex-model> "..."    # pick a Codex model
 ```
 
 In VS Code, run `Hackl: Select Backend` and choose Codex (or `Hackl: Log in to
-Codex`). Codex is wired into the CLI and the VS Code extension.
+Codex`). Codex answers as the model, while Hackl runs the tools.
 
 OpenAI [recommends API-key authentication for programmatic use](https://developers.openai.com/codex/auth),
 while `codex login` (your ChatGPT plan) also works for personal use. Your Codex usage

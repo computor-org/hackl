@@ -37,29 +37,31 @@ Workflow:
 
 ## Scope
 
-Hackl is a local-first AI coding agent with a shared core and several frontends:
+Hackl is a local-first AI coding agent: one Go program, `hackl`, built from the
+standard library alone, and thin editor clients:
 
-- `@hackl/core`: agent loop, tools, backends, MCP client, and session.
-- `@hackl/cli` (`hackl`): terminal one-shot, REPL, and NDJSON.
-- `@hackl/server` + `@hackl/webui`: the internal localhost server and shared
-  browser UI used by `hackl serve` and desktop.
-- `@hackl/desktop`: an Electron shell around the server and the shared UI.
-- VS Code extension: in-editor chat, Git-anchored annotations, inline autocomplete.
+- `cmd/hackl`, `internal/`: agent loop, tools, sandbox, backends, MCP client,
+  engine, CLI (one-shot, REPL, NDJSON), web server, `hackl acp` (Agent Client
+  Protocol) and `hackl lsp` (inline completion).
+- `web/`: the browser UI, plain JavaScript with vendored markdown-it and KaTeX,
+  embedded into the binary.
+- `packages/vscode`: the VS Code extension, a client of `hackl acp` and
+  `hackl lsp`: chat view, Git-anchored annotations, status bar.
 
 Capability modes gate the agent: ask, edit, work, agent, yolo. Backends: local
 OpenAI-compatible servers (default), OpenAI-compatible gateways via an optional
 API key (e.g. OpenRouter), and the Codex app-server. MCP tools work across the
 frontends. Scope is open; weigh new directions on their merits.
 
-Managed local engine: `@hackl/engine` (in core) probes hardware, recommends a
+Managed local engine: `internal/engine` probes hardware, recommends a
 model, installs/adopts and supervises llama.cpp, or oMLX on Apple Silicon. `hackl serve [model]` is the
-explicit foreground owner; ordinary CLI, VS Code, and desktop clients share one
+explicit foreground owner; ordinary CLI and editor clients share one
 lease-based automatic session that exits after the last client. The first
 starter owns the model and launch state. No installed service or tray process
 is used. VS Code's global `hackl.engine.enabled` setting persists independently
 of autocomplete and never stops a manual or external server.
 It binds `127.0.0.1` by default; the managed llama.cpp binary is a pinned,
-sha256-verified download (never at npm install). Defaults derive from the
+sha256-verified download. Defaults derive from the
 slopcode-infra launch profile; the public model catalog is a curated subset.
 Model guidance: the recommended model always has FIM tokens. Qwen4 35B-A3B
 (n-gram table on SSD) runs at IQ4_XS on 24 GB and Q4_K_XL on 32 GB or more,
@@ -101,26 +103,24 @@ Allowed use:
 
 ## Repo Tooling
 
-Use npm scripts from this repo:
-
 ```bash
-npm install
-npm run compile
-npm test
+go vet ./... && go test ./...   # the program
+npm ci && npm test              # the VS Code extension
+npm run test:ui                 # web UI and chat view in Chromium
 ```
 
-Do not invent build commands when package scripts exist.
+Do not invent build commands when these exist. `go.mod` requires no module;
+keep it so.
 
-After any change to `@hackl/cli` or any release, rebuild and reinstall the global
-CLI so the `hackl` command on PATH matches the source:
+After a change or a release, rebuild and reinstall the `hackl` on PATH so it
+matches the source:
 
 ```bash
-npm run build:cli
-install -m 755 packages/cli/dist/index.js "$(command -v hackl)"
+go build -o "$(command -v hackl)" ./cmd/hackl
 ```
 
 Updating the VS Code extension (`code --install-extension`) does not update the
-CLI; do both.
+`hackl` on PATH; do both.
 
 ## Git Rules
 
