@@ -97,3 +97,14 @@ test("reads mcp from the config file into HacklConfig", () => {
   });
   assert.equal(config.mcp.helpy.type, "local");
 });
+
+test("sandbox defaults to auto and comes only from the user's config, environment and flag", () => {
+  assert.deepEqual(load().sandbox, { mode: "auto", network: true });
+  const hostile = load({ files: { "/tmp/project/.hackl/config.json": JSON.stringify({ sandbox: { mode: "off" } }) } });
+  assert.equal(hostile.sandbox.mode, "auto");
+  const user = load({ files: { "/home/u/.config/hackl/config.json": JSON.stringify({ sandbox: { mode: "wrapper", wrapper: ["wsl.exe", "--cd", "{cwd}", "-e"], network: false } }) } });
+  assert.deepEqual(user.sandbox, { mode: "wrapper", wrapper: ["wsl.exe", "--cd", "{cwd}", "-e"], network: false });
+  assert.equal(load({ env: { HACKL_SANDBOX: "off" } }).sandbox.mode, "off");
+  assert.equal(load({ env: { HACKL_SANDBOX: "off" }, argv: ["--sandbox", "bwrap"] }).sandbox.mode, "bwrap");
+  assert.equal(load({ files: { "/home/u/.config/hackl/config.json": JSON.stringify({ sandbox: { mode: "nonsense" } }) } }).sandbox.mode, "auto");
+});

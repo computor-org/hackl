@@ -8,6 +8,7 @@ test("run_command spawns without a shell in the workspace", async () => {
   await withVscodeStub(vscodeStub(), async () => {
     const { createWorkspaceToolRunner } = freshWorkspaceTools();
     const runTool = createWorkspaceToolRunner({ maxFileChars: 1000, allowCommands: true, requestApproval: async () => true,
+      sandbox: { mode: "off" },
       spawnImpl: (cmd, args, options) => {
         spawnCall = { cmd, args, options };
         return childStub("ok\n", "", 0);
@@ -23,21 +24,59 @@ test("run_command spawns without a shell in the workspace", async () => {
   });
 });
 
-test("run_command blocks hard-denied commands before approval or spawn", async () => {
-  let approvals = 0;
+test("run_command asks with a warning before sudo and runs nothing when denied", async () => {
+  const requests = [];
   let spawns = 0;
   await withVscodeStub(vscodeStub(), async () => {
     const { createWorkspaceToolRunner } = freshWorkspaceTools();
-    const runTool = createWorkspaceToolRunner({ maxFileChars: 1000, allowCommands: true,
-      requestApproval: async () => { approvals += 1; return true; },
+    const runTool = createWorkspaceToolRunner({ maxFileChars: 1000, allowCommands: true, sandbox: { mode: "off" },
+      requestApproval: async (request) => {
+        if (request.title.startsWith("Workspace is not a Git")) return true;
+        requests.push(request);
+        return { approved: false };
+      },
       spawnImpl: () => { spawns += 1; return childStub("", "", 0); } });
     const result = await runTool({ name: "run_command", cmd: "sudo", args: ["npm", "test"] });
 
     assert.equal(result.ok, false);
-    assert.match(result.content, /Blocked command/);
-    assert.equal(approvals, 0);
+    assert.match(result.content, /denied by user/);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].risky, true);
+    assert.equal(requests[0].prefix, "sudo");
+    assert.deepEqual(requests[0].scopes, ["once", "session", "always"]);
     assert.equal(spawns, 0);
   });
+});
+
+test("a session approval covers later runs of the same prefix, always persists to the user config", async () => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "hackl-approve-"));
+  const approvalsEnv = { XDG_CONFIG_HOME: home };
+  const { clearSessionApprovals, loadAllowedCommands } = require("@hackl/core");
+  clearSessionApprovals();
+  let asked = 0;
+  let spawns = 0;
+  try {
+    await withVscodeStub(vscodeStub(), async () => {
+      const { createWorkspaceToolRunner } = freshWorkspaceTools();
+      const answers = [{ approved: true, scope: "session" }, { approved: true, scope: "always" }];
+      const runTool = createWorkspaceToolRunner({ maxFileChars: 1000, allowCommands: true, sandbox: { mode: "off" }, approvalsEnv,
+        requestApproval: async (request) => request.title.startsWith("Workspace is not a Git") ? true : answers[asked++],
+        spawnImpl: () => { spawns += 1; return childStub("ok\n", "", 0); } });
+      await runTool({ name: "run_command", cmd: "node", args: ["a.js"] });
+      await runTool({ name: "run_command", cmd: "node", args: ["b.js"] });
+      assert.equal(asked, 1);
+      await runTool({ name: "run_command", cmd: "git", args: ["push", "origin"] });
+      assert.equal(asked, 2);
+      assert.equal(spawns, 3);
+      assert.deepEqual(loadAllowedCommands(approvalsEnv), ["git push"]);
+    });
+  } finally {
+    clearSessionApprovals();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test("run_command asks before unknown safe commands", async () => {
@@ -62,7 +101,7 @@ test("yolo runs any command through a shell with no policy or approval, and audi
   let audited;
   await withVscodeStub(vscodeStub(), async () => {
     const { createWorkspaceToolRunner } = freshWorkspaceTools();
-    const runTool = createWorkspaceToolRunner({ maxFileChars: 1000, allowCommands: true, yolo: true,
+    const runTool = createWorkspaceToolRunner({ maxFileChars: 1000, allowCommands: true, yolo: true, sandbox: { mode: "off" },
       requestApproval: async () => { approvals += 1; return true; },
       auditCommand: (line) => { audited = line; },
       spawnImpl: (cmd, args, options) => {
@@ -129,3 +168,22 @@ function childStub(stdout, stderr, code) {
   });
   return child;
 }
+
+test("run_command goes through the sandbox by default", async () => {
+  let spawnCall;
+  await withVscodeStub(vscodeStub(), async () => {
+    const { createWorkspaceToolRunner } = freshWorkspaceTools();
+    const runTool = createWorkspaceToolRunner({ maxFileChars: 1000, allowCommands: true, requestApproval: async () => true,
+      sandboxHost: { platform: "linux", tmpdir: "/tmp", homedir: "/home/u", exists: (f) => f === "/usr/bin/bwrap" || f === "/tmp/project" || f === "/tmp" },
+      spawnImpl: (cmd, args, options) => {
+        spawnCall = { cmd, args, options };
+        return childStub("ok\n", "", 0);
+      } });
+    const result = await runTool({ name: "run_command", cmd: "node", args: ["scripts/check.js"] });
+    assert.match(result.content, /exit 0 \(bwrap\)/);
+    assert.equal(spawnCall.cmd, "/usr/bin/bwrap");
+    assert.deepEqual(spawnCall.args.slice(-3), ["--", "node", "scripts/check.js"]);
+    assert.ok(spawnCall.args.includes("--ro-bind"));
+    assert.deepEqual(spawnCall.args.slice(spawnCall.args.indexOf("--bind"), spawnCall.args.indexOf("--bind") + 3), ["--bind", "/tmp/project", "/tmp/project"]);
+  });
+});

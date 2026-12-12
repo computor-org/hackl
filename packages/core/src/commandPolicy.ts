@@ -6,14 +6,23 @@ export type CommandDecision = "allow" | "ask" | "deny";
 export interface CommandPolicyResult {
   decision: CommandDecision;
   reason: string;
+  // Asks even when it looks routine; the prompt shows the reason as a warning.
+  risky?: boolean;
 }
 
 export interface CommandPolicyOptions {
   workspaceRoot: string;
   packageScripts: Set<string>;
+  // Build and test commands write; they run without asking only when the OS
+  // sandbox confines those writes to the workspace.
+  sandboxed?: boolean;
+  // Command prefixes the user allowed for this session or in their config.
+  allowedPrefixes?: ReadonlySet<string>;
 }
 
-const HARD_DENY = new Set([
+// Not blocked, but never allowed without the user: each run asks, and the
+// prompt says why the command is risky.
+const DANGEROUS = new Set([
   "rm", "rmdir", "del", "erase", "format", "sudo", "su", "chmod", "chown",
   "dd", "mkfs", "diskpart", "shutdown", "reboot", "curl", "wget",
 ]);
@@ -22,6 +31,28 @@ const SHELL_TOKENS = ["&&", "||", ";", "|", "|&", "&", "`", "$(", ">", "<", "\n"
 const GIT_READ_ONLY = new Set(["status", "diff", "log", "show"]);
 const GIT_DESTRUCTIVE = new Set(["clean", "reset", "checkout", "restore", "rm", "rebase"]);
 const PACKAGE_INSTALLS = new Set(["install", "i", "add", "ci", "update", "upgrade"]);
+// branch, tag and remote also delete and rename, so they still ask.
+const GIT_READ_ONLY_EXTRA = new Set(["blame", "grep", "ls-files", "rev-parse", "describe", "shortlog"]);
+const READ_ONLY = new Set([
+  "ls", "cat", "head", "tail", "wc", "pwd", "echo", "grep", "egrep", "rg", "diff", "which", "file", "stat",
+  "tree", "sort", "uniq", "cut", "basename", "dirname", "realpath", "du", "df", "date", "whoami", "uname",
+]);
+const FIND_ACTIONS = new Set(["-exec", "-execdir", "-delete", "-ok", "-okdir", "-fprint", "-fprintf", "-fls"]);
+// Build and test entry points whose effects stay inside the workspace when sandboxed.
+const BUILD_TEST = new Set(["make", "ninja", "ctest", "pytest", "tsc", "gcc", "g++", "gfortran", "clang", "clang++", "rustc", "javac"]);
+const BUILD_TEST_SUBCOMMANDS: Record<string, Set<string>> = {
+  cargo: new Set(["build", "test", "check", "clippy", "fmt", "run", "bench"]),
+  go: new Set(["build", "test", "vet", "fmt", "run"]),
+  fpm: new Set(["build", "test", "run"]),
+  cmake: new Set(["--build", "-S", "-B"]),
+  dotnet: new Set(["build", "test"]),
+  mvn: new Set(["test", "compile", "verify"]),
+  gradle: new Set(["test", "build"]),
+};
+// Tools whose first non-flag argument selects what they do; approvals are kept
+// per "tool subcommand" for these and per tool otherwise.
+const SUBCOMMAND_TOOLS = new Set(["git", "npm", "pnpm", "yarn", "cargo", "go", "pip", "pip3", "uv", "docker", "podman",
+  "kubectl", "gh", "fpm", "dotnet", "mvn", "gradle", "brew", "apt", "conda", "poetry"]);
 
 export function classifyCommand(request: RunCommandRequest, options: CommandPolicyOptions): CommandPolicyResult {
   const command = commandName(request.cmd);
@@ -32,23 +63,78 @@ export function classifyCommand(request: RunCommandRequest, options: CommandPoli
   if (tokens.some(hasShellToken)) {
     return deny("Shell operators and redirection are blocked.");
   }
-  if (HARD_DENY.has(command)) {
-    return deny(`Blocked command: ${command}.`);
+  const prefix = commandPrefix(request);
+  const allowed = options.allowedPrefixes?.has(prefix);
+  if (DANGEROUS.has(command)) {
+    return allowed ? { decision: "allow", reason: `You allowed ${prefix}.` } : risky(`${command} can delete data, change permissions or reach the network.`);
   }
   const pathError = outsideWorkspacePath(tokens, options.workspaceRoot);
   if (pathError) {
-    return deny(pathError);
+    return risky(pathError);
   }
   if (command === "powershell" || command === "pwsh") {
-    return deny("PowerShell snippets are blocked.");
+    return allowed ? { decision: "allow", reason: `You allowed ${prefix}.` } : risky("PowerShell runs arbitrary script code.");
   }
-  if (command === "git") {
-    return classifyGit(request.args ?? []);
+  const hardRule = command === "git" ? classifyGit(request.args ?? [])
+    : command === "npm" ? classifyNpm(request.args ?? [], options.packageScripts)
+    : undefined;
+  if (hardRule?.decision === "allow") return hardRule;
+  if (hardRule?.risky && !allowed) return hardRule;
+  if (allowed) {
+    return { decision: "allow", reason: `You allowed ${prefix}.` };
   }
-  if (command === "npm") {
-    return classifyNpm(request.args ?? [], options.packageScripts);
+  if (hardRule) return hardRule;
+  if (READ_ONLY.has(command) && !(command === "rg" && (request.args ?? []).some((arg) => arg.startsWith("--pre")))) {
+    return { decision: "allow", reason: `Read-only ${command}.` };
+  }
+  if (command === "find" && !(request.args ?? []).some((arg) => FIND_ACTIONS.has(arg))) {
+    return { decision: "allow", reason: "find without actions." };
+  }
+  if (options.sandboxed && isBuildOrTest(command, request.args ?? [])) {
+    return { decision: "allow", reason: `Build or test (${prefix}) inside the sandbox.` };
   }
   return { decision: "ask", reason: "Command is not on the auto-allow list." };
+}
+
+// The unit an approval covers: "git push", "cargo test", "python".
+export function commandPrefix(request: RunCommandRequest): string {
+  const command = commandName(request.cmd);
+  if (!SUBCOMMAND_TOOLS.has(command)) return command;
+  const sub = firstSubcommand(command, request.args ?? []);
+  return sub ? `${command} ${sub}` : command;
+}
+
+// Global options that take a separate value come before the subcommand
+// ("git -C dir push"); their value is not the subcommand.
+const OPTIONS_WITH_VALUE: Record<string, Set<string>> = {
+  git: new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"]),
+  npm: new Set(["--prefix", "-w", "--workspace"]),
+  cargo: new Set(["--manifest-path", "--config", "-Z"]),
+  docker: new Set(["-H", "--host", "--context", "--config", "-c"]),
+  kubectl: new Set(["-n", "--namespace", "--context", "--kubeconfig"]),
+  gh: new Set(["-R", "--repo"]),
+};
+
+function firstSubcommand(command: string, args: string[]): string | undefined {
+  const withValue = OPTIONS_WITH_VALUE[command];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (!arg.startsWith("-")) return arg;
+    if (withValue?.has(arg)) i++;
+  }
+  return undefined;
+}
+
+function isBuildOrTest(command: string, args: string[]): boolean {
+  if (BUILD_TEST.has(command)) return true;
+  const subcommands = BUILD_TEST_SUBCOMMANDS[command];
+  if (subcommands) return args.some((arg) => subcommands.has(arg));
+  if ((command === "python" || command === "python3") && args[0] === "-m") {
+    return ["pytest", "unittest", "compileall", "mypy", "ruff"].includes(args[1] ?? "");
+  }
+  if (command === "node") return args[0] === "--test";
+  if (command === "npx") return ["tsc", "vitest", "jest", "eslint", "prettier"].includes(args[0] ?? "");
+  return false;
 }
 
 export function commandLine(request: RunCommandRequest): string {
@@ -56,12 +142,12 @@ export function commandLine(request: RunCommandRequest): string {
 }
 
 function classifyGit(args: string[]): CommandPolicyResult {
-  const subcommand = args.find((arg) => !arg.startsWith("-")) ?? "";
-  if (GIT_READ_ONLY.has(subcommand)) {
+  const subcommand = firstSubcommand("git", args) ?? "";
+  if (GIT_READ_ONLY.has(subcommand) || GIT_READ_ONLY_EXTRA.has(subcommand)) {
     return { decision: "allow", reason: `Read-only git ${subcommand}.` };
   }
   if (GIT_DESTRUCTIVE.has(subcommand)) {
-    return deny(`Blocked git ${subcommand}.`);
+    return risky(`git ${subcommand} can discard uncommitted work.`);
   }
   return { decision: "ask", reason: "Git command requires approval." };
 }
@@ -69,7 +155,7 @@ function classifyGit(args: string[]): CommandPolicyResult {
 function classifyNpm(args: string[], packageScripts: Set<string>): CommandPolicyResult {
   const [first, second] = args;
   if (PACKAGE_INSTALLS.has(first ?? "")) {
-    return deny("Package install/update commands are blocked.");
+    return risky("Package installs download and run third-party code.");
   }
   if (first === "test" && packageScripts.has("test")) {
     return { decision: "allow", reason: "Declared npm test script." };
@@ -121,4 +207,8 @@ function isWithin(root: string, candidate: string): boolean {
 
 function deny(reason: string): CommandPolicyResult {
   return { decision: "deny", reason };
+}
+
+function risky(reason: string): CommandPolicyResult {
+  return { decision: "ask", reason, risky: true };
 }

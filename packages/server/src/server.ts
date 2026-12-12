@@ -8,6 +8,7 @@ import type {
   SessionConfig,
   SessionDeps,
   ApprovalRequest,
+  ApprovalAnswer,
   ConversationMessage,
   PromptMode,
 } from "@hackl/core";
@@ -147,7 +148,7 @@ interface ConnectionContext {
 
 function handleConnection(ws: WebSocketConnection, ctx: ConnectionContext): void {
   const history: ConversationMessage[] = [];
-  const approvals = new Map<string, (approved: boolean) => void>();
+  const approvals = new Map<string, (answer: ApprovalAnswer) => void>();
   let controller: AbortController | undefined;
   let nextApprovalId = 1;
 
@@ -199,10 +200,10 @@ function handleConnection(ws: WebSocketConnection, ctx: ConnectionContext): void
     approvals.clear();
   };
 
-  const requestApproval = (request: ApprovalRequest): Promise<boolean> => {
+  const requestApproval = (request: ApprovalRequest): Promise<ApprovalAnswer> => {
     const id = String(nextApprovalId++);
     send({ type: "approvalRequested", id, ...request });
-    return new Promise<boolean>((resolve) => {
+    return new Promise<ApprovalAnswer>((resolve) => {
       approvals.set(id, resolve);
     });
   };
@@ -278,7 +279,7 @@ function handleConnection(ws: WebSocketConnection, ctx: ConnectionContext): void
         const resolve = approvals.get(message.approvalId);
         if (resolve) {
           approvals.delete(message.approvalId);
-          resolve(Boolean(message.approved));
+          resolve({ approved: Boolean(message.approved), scope: message.scope });
         }
         return;
       }

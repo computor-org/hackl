@@ -124,6 +124,7 @@ async function runModeScenario(sandbox, mode, completions, state = {}) {
     allowEdits: mode === "edit" || mode === "work" || mode === "agent",
     allowSearch: mode === "work" || mode === "agent",
     allowCommands: mode === "agent",
+    sandbox: { mode: "off" },
     requestApproval: async (request) => {
       state.approvals?.push(request);
       return true;

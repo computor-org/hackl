@@ -1,4 +1,4 @@
-import type { ConversationMessage, PromptMode } from "@hackl/core";
+import type { ApprovalAnswer, ApprovalScope, ConversationMessage, PromptMode } from "@hackl/core";
 import type { BasketSnapshot, HacklTarget } from "./basket";
 import type { HacklAnnotation } from "./annotations";
 
@@ -24,6 +24,7 @@ export interface ChatIncomingMessage {
   mode?: PromptMode;
   approvalId?: string;
   approved?: boolean;
+  scope?: ApprovalScope;
   value?: unknown;
   targetId?: string;
   createAnnotations?: boolean;
@@ -83,6 +84,9 @@ export interface ApprovalRequest {
   detail: string;
   approveLabel: string;
   denyLabel: string;
+  prefix?: string;
+  risky?: boolean;
+  scopes?: ApprovalScope[];
 }
 
 export interface ChatAnswer {
@@ -112,7 +116,7 @@ export interface ChatState {
   backends?: ChatBackendsState;
 }
 
-export type ApprovalRequester = (request: Omit<ApprovalRequest, "type" | "id">) => Promise<boolean>;
+export type ApprovalRequester = (request: Omit<ApprovalRequest, "type" | "id">) => Promise<ApprovalAnswer>;
 
 export interface PromptHandlerArgs {
   prompt: string;
@@ -188,7 +192,7 @@ export class ChatSession {
       return;
     }
     if (message.type === "approvalResponse" && message.approvalId) {
-      this.resolveApproval(message.approvalId, Boolean(message.approved));
+      this.resolveApproval(message.approvalId, { approved: Boolean(message.approved), scope: message.scope });
       return;
     }
     if (message.type === "removeTarget" && message.targetId) {
@@ -301,13 +305,13 @@ export class ChatSession {
     return this.basket?.snapshot().targets ?? [];
   }
 
-  private readonly approvals = new Map<string, (approved: boolean) => void>();
+  private readonly approvals = new Map<string, (answer: ApprovalAnswer) => void>();
   private nextApprovalId = 1;
 
   private async requestApproval(
     request: Omit<ApprovalRequest, "type" | "id">,
     post: ChatPost,
-  ): Promise<boolean> {
+  ): Promise<ApprovalAnswer> {
     const id = String(this.nextApprovalId++);
     await post({ ...request, type: "approvalRequested", id });
     return new Promise((resolve) => {
@@ -315,13 +319,13 @@ export class ChatSession {
     });
   }
 
-  private resolveApproval(id: string, approved: boolean): void {
+  private resolveApproval(id: string, answer: ApprovalAnswer): void {
     const resolve = this.approvals.get(id);
     if (!resolve) {
       return;
     }
     this.approvals.delete(id);
-    resolve(approved);
+    resolve(answer);
   }
 
   private rejectApprovals(): void {

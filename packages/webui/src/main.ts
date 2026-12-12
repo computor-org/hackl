@@ -96,7 +96,7 @@ function handle(message: ServerMessage): void {
       setRunning(false);
       return;
     case "approvalRequested":
-      appendApproval(message.id, message.title, message.detail, message.approveLabel, message.denyLabel);
+      appendApproval(message);
       return;
     case "cleared":
       el.thread.replaceChildren();
@@ -224,7 +224,8 @@ function finishAssistant(content: string, reasoning?: string): void {
   scrollToEnd();
 }
 
-function appendApproval(id: string, title: string, detail: string, approveLabel: string, denyLabel: string): void {
+function appendApproval(request: { id: string; title: string; detail: string; approveLabel: string; denyLabel: string; prefix?: string; risky?: boolean; scopes?: string[] }): void {
+  const { id, title, detail, approveLabel, denyLabel } = request;
   const card = document.createElement("div");
   card.className = "approval";
   const titleEl = document.createElement("div");
@@ -239,15 +240,30 @@ function appendApproval(id: string, title: string, detail: string, approveLabel:
   approve.textContent = approveLabel || "Approve";
   const deny = document.createElement("button");
   deny.textContent = denyLabel || "Deny";
-  const resolve = (approved: boolean): void => {
-    send({ type: "approvalResponse", approvalId: id, approved });
-    approve.disabled = true;
-    deny.disabled = true;
+  const buttons: HTMLButtonElement[] = [approve, deny];
+  const resolve = (approved: boolean, scope?: "once" | "session" | "always"): void => {
+    send({ type: "approvalResponse", approvalId: id, approved, scope });
+    for (const button of buttons) button.disabled = true;
     card.classList.add("resolved");
   };
-  approve.addEventListener("click", () => resolve(true));
+  approve.addEventListener("click", () => resolve(true, "once"));
   deny.addEventListener("click", () => resolve(false));
-  actions.append(approve, deny);
+  actions.append(approve);
+  // Commands offer wider scopes for their prefix ("git push", "python").
+  if (request.prefix && request.scopes) {
+    approve.textContent = "Run once";
+    const scoped: Array<["session" | "always", string]> = [["session", `Allow "${request.prefix}" this session`], ["always", `Always allow "${request.prefix}"`]];
+    for (const [scope, text] of scoped) {
+      if (!request.scopes.includes(scope)) continue;
+      const button = document.createElement("button");
+      button.textContent = text;
+      button.addEventListener("click", () => resolve(true, scope));
+      buttons.push(button);
+      actions.append(button);
+    }
+  }
+  if (request.risky) card.classList.add("risky");
+  actions.append(deny);
   card.append(titleEl, detailEl, actions);
   el.thread.appendChild(card);
   scrollToEnd();

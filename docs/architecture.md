@@ -110,8 +110,24 @@ Hackl has six capability levels:
 - Autocomplete: inline FIM suggestions only.
 - Edit: `read_file` plus exact `replace_text` edits.
 - Work: search, read, and edit without shell commands.
-- Agent: workspace access plus approved structured commands.
+- Agent: workspace access plus structured commands under the command policy.
 - Yolo: workspace access plus any shell command, with the command policy and per-command approval turned off. The user owns the risk.
+
+Commands in Agent and Yolo mode pass through `sandbox.ts` before `spawn`.
+`auto` wraps them in bubblewrap on Linux and WSL2 (root bound read-only,
+workspace and temp writable at their real paths, same uid, optional
+`--unshare-net`) and in a Seatbelt profile on macOS (writes denied outside the
+workspace and temp, optional network denial except localhost). `wrapper`
+prefixes a configured argv instead. `commandPolicy.ts` decides per command:
+read-only commands and, inside the sandbox, build and test commands are
+allowed, risky ones ask with a warning, shell operators are refused in Agent
+mode, everything else asks. Approvals cover a command prefix once, for the
+process lifetime, or permanently in `commands.allow` of the user config
+(`commandApprovals.ts`). Sandbox settings, `privatePaths` and `commands.allow`
+come from user settings only. `privacy.ts` refuses a turn when the backend is
+remote and the workspace lies under a private path. The Codex backend starts
+its threads with `sandbox: read-only` and `approvalPolicy: never`, because
+Hackl runs the tools itself.
 
 Modes control capability only. `/review` asks for a `hackl-annotations` JSON
 block, parses it into VS Code comment threads, and persists the finished Hackl

@@ -1,3 +1,7 @@
+import { privatePathFor, privateWorkspaceRefusal } from "./privacy";
+import { normalizeApproval, type ApprovalAnswer } from "./commandApprovals";
+import type { ApprovalPrompt } from "./toolRunner";
+import type { SandboxConfig } from "./sandbox";
 import type { ChatBackend, ChatMessage } from "./chatClient";
 import type { WorkspaceToolHost } from "./toolRunner";
 import { createWorkspaceToolRunner } from "./toolRunner";
@@ -10,13 +14,10 @@ import type { HacklTarget } from "./types";
 import type { ToolRequest, ToolResult } from "./tools";
 import type { DebugLog } from "./debugLog";
 
-// Approval surfaced to a frontend (terminal y/N, VS Code modal, future HTTP).
-export interface ApprovalRequest {
-  title: string;
-  detail: string;
-  approveLabel: string;
-  denyLabel: string;
-}
+// Approval surfaced to a frontend (terminal prompt, VS Code chat, WebUI). For
+// commands it carries the prefix and the scopes (once, session, always) the
+// frontend may offer; the answer may name the chosen scope.
+export type ApprovalRequest = ApprovalPrompt;
 
 // Serializable turn events. A future HTTP/SSE server forwards these verbatim;
 // the CLI and VS Code extension render them. Keep every field JSON-plain.
@@ -31,6 +32,11 @@ export type SessionEvent =
 export interface SessionConfig {
   maxToolFileChars: number;
   maxContextTokens: number;
+  sandbox?: SandboxConfig;
+  // Set when the backend sends prompts off this machine (Codex, a hosted
+  // gateway); private workspaces are then refused.
+  remoteBackend?: boolean;
+  privatePaths?: readonly string[];
 }
 
 export interface SessionDeps {
@@ -38,7 +44,7 @@ export interface SessionDeps {
   workspace: WorkspaceToolHost;
   config: SessionConfig;
   mcp?: McpManager;
-  requestApproval?: (request: ApprovalRequest) => Promise<boolean>;
+  requestApproval?: (request: ApprovalRequest) => Promise<ApprovalAnswer>;
   debug?: DebugLog;
 }
 
@@ -89,6 +95,12 @@ export async function runHacklPrompt(
   input: PromptInput,
   onEvent: (event: SessionEvent) => void,
 ): Promise<ToolLoopAnswer> {
+  const privatePath = deps.config.remoteBackend ? privatePathFor(deps.workspace.root(), deps.config.privatePaths ?? []) : undefined;
+  if (privatePath) {
+    const message = privateWorkspaceRefusal(deps.workspace.root()!, privatePath);
+    onEvent({ type: "error", message });
+    return { content: message };
+  }
   const permissions = permissionsForMode(input.mode);
   const mcpTools = deps.mcp?.tools() ?? [];
 
@@ -101,12 +113,14 @@ export async function runHacklPrompt(
     requestApproval: deps.requestApproval,
     workspace: deps.workspace,
     signal: input.signal,
+    sandbox: deps.config.sandbox,
   });
   const orientation = await collectWorkspaceOrientation(input, runTool, onEvent);
   const toolRunner = orientation?.ok
     ? cacheWorkspaceOrientation(orientation.content, runTool)
     : runTool;
-  const contextText = renderWorkspaceContext(input.contextText, deps.workspace.root(), orientation);
+  const instructions = await readProjectInstructions(deps.workspace);
+  const contextText = renderWorkspaceContext(input.contextText, deps.workspace.root(), orientation, instructions);
 
   const messages: ChatMessage[] = buildHacklMessages(
     input.prompt,
@@ -208,8 +222,41 @@ export function isWorkspaceOrientationPrompt(prompt: string): boolean {
     || /\b(?:current|working)\s+(?:directory|folder|workspace|project|repo|repository)\b/.test(normalized);
 }
 
-function renderWorkspaceContext(contextText: string, root: string | undefined, orientation?: ToolResult): string {
+// The agent-instruction file of the repository, as Codex and Claude Code read
+// it. AGENTS.md wins over CLAUDE.md; long files are cut rather than skipped.
+export const PROJECT_INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md"];
+const PROJECT_INSTRUCTION_CHARS = 8000;
+
+export async function readProjectInstructions(workspace: WorkspaceToolHost): Promise<{ file: string; text: string } | undefined> {
+  if (!workspace.root()) return undefined;
+  for (const file of PROJECT_INSTRUCTION_FILES) {
+    let result: ToolResult;
+    try {
+      result = await workspace.readFile({ name: "read_file", path: file }, PROJECT_INSTRUCTION_CHARS + 2000);
+    } catch {
+      continue;
+    }
+    if (!result.ok) continue;
+    const text = stripLineNumbers(result.content).slice(0, PROJECT_INSTRUCTION_CHARS).trim();
+    if (text) return { file, text };
+  }
+  return undefined;
+}
+
+function stripLineNumbers(content: string): string {
+  return content.split("\n").map((line) => line.replace(/^\d+: /, "")).join("\n");
+}
+
+function renderWorkspaceContext(
+  contextText: string,
+  root: string | undefined,
+  orientation?: ToolResult,
+  instructions?: { file: string; text: string },
+): string {
   const sections = [`workspace root: ${root ?? "[no workspace folder]"}`, contextText || "[no editor context]"];
+  if (instructions) {
+    sections.push(`project instructions (${instructions.file}, follow them unless the user says otherwise):\n${instructions.text}`);
+  }
   if (orientation) {
     sections.push([
       "workspace files (collected by Hackl):",
@@ -227,12 +274,12 @@ async function approveThenCallMcp(
   args: Record<string, unknown>,
 ): Promise<ToolResult> {
   const detail = `${name}\n\n${summarizeArgs(args)}`;
-  const approved = await deps.requestApproval?.({
+  const { approved } = normalizeApproval(await deps.requestApproval?.({
     title: "Run MCP tool?",
     detail,
     approveLabel: "Run",
     denyLabel: "Deny",
-  });
+  }));
   if (!approved) {
     return { ok: false, content: "MCP tool call denied by user." };
   }

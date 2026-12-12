@@ -9,6 +9,7 @@ export interface CliArgs {
   port?: number;
   runtime?: "llama.cpp" | "omlx";
   workflow?: "agentic" | "completion";
+  sandbox?: "off" | "auto" | "bwrap" | "seatbelt" | "wrapper";
   token?: string;
   open: boolean;
   allowYolo: boolean;
@@ -118,6 +119,14 @@ export function parseArgs(argv: string[]): CliArgs {
         break;
       }
       case "--yolo": args.mode = "yolo"; break;
+      case "--sandbox": {
+        const value = takeValue();
+        if (!["off", "auto", "bwrap", "seatbelt", "wrapper"].includes(value)) {
+          throw new ArgError("--sandbox must be off, auto, bwrap, seatbelt or wrapper");
+        }
+        args.sandbox = value as CliArgs["sandbox"];
+        break;
+      }
       case "--workflow": {
         const value = takeValue();
         if (value !== "agentic" && value !== "completion") throw new ArgError("--workflow must be agentic or completion");
