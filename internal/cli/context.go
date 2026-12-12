@@ -43,7 +43,9 @@ func Mentions(p string) []Mention {
 	for _, m := range mention.FindAllStringSubmatch(p, -1) {
 		start, _ := strconv.Atoi(m[2])
 		end, _ := strconv.Atoi(m[3])
-		out = append(out, Mention{Rel: m[1], Start: start, End: end})
+		// "What is in @shot.png?" names shot.png.
+		rel := strings.TrimRight(m[1], "?!.,;)'\"")
+		out = append(out, Mention{Rel: rel, Start: start, End: end})
 	}
 	return out
 }

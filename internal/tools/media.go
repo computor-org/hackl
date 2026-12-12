@@ -96,5 +96,5 @@ func readPDF(ctx context.Context, file, shown string, start, end, maxChars int) 
 	if text == "" {
 		text = "[no text layer: a scanned PDF]"
 	}
-	return Result{OK: true, Content: fmt.Sprintf("PDF %s, pages %d-%d (start_line/end_line select pages):\n%s", shown, first, last, text)}
+	return Result{OK: true, Content: fmt.Sprintf("PDF %s, text of pages %d to %d at most (start_line/end_line select pages):\n%s", shown, first, last, text)}
 }

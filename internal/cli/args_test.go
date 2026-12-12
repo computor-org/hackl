@@ -42,3 +42,10 @@ func TestParseRejectsBadInput(t *testing.T) {
 		}
 	}
 }
+
+func TestMentionsDropTrailingPunctuation(t *testing.T) {
+	got := Mentions("What is in @shot.png? And @src/a.go:3-9, please.")
+	if len(got) != 2 || got[0].Rel != "shot.png" || got[1].Rel != "src/a.go" || got[1].Start != 3 || got[1].End != 9 {
+		t.Errorf("%+v", got)
+	}
+}
