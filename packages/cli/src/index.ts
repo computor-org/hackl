@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as readline from "node:readline";
 import type { ConversationMessage, PromptMode } from "@hackl/core";
-import { EngineSessionLease, isTurnStart, runLeasedEngineHost } from "@hackl/core";
+import { EngineSessionLease, isTurnStart, runLeasedEngineHost, undoLastTurn } from "@hackl/core";
 import { parseArgs, ArgError, CliArgs } from "./argparse";
 import { loadCliConfig } from "./config";
 import { createApprover } from "./approval";
@@ -176,7 +176,7 @@ async function runRepl(ctx: AgentContext, rl: readline.Interface, args: CliArgs,
     const line = input.trim();
     if (line === "") continue;
     if (line.startsWith("/")) {
-      const done = handleSlash(line, ctx, color, { get: () => mode, set: (m) => { mode = m; }, history });
+      const done = await handleSlash(line, ctx, color, { get: () => mode, set: (m) => { mode = m; }, history });
       if (done === "quit") break;
       continue;
     }
@@ -194,12 +194,12 @@ async function runRepl(ctx: AgentContext, rl: readline.Interface, args: CliArgs,
   }
 }
 
-function handleSlash(
+async function handleSlash(
   line: string,
   ctx: AgentContext,
   color: boolean,
   state: { get: () => PromptMode; set: (m: PromptMode) => void; history: ConversationMessage[] },
-): "quit" | "ok" {
+): Promise<"quit" | "ok"> {
   const [cmd, ...rest] = line.slice(1).split(/\s+/);
   const arg = rest.join(" ").trim();
   switch (cmd) {
@@ -222,6 +222,11 @@ function handleSlash(
         process.stdout.write(`mode: ${state.get()} (use /mode ask|edit|work|agent|yolo)\n`);
       }
       return "ok";
+    case "undo": {
+      const result = await undoLastTurn(ctx.cwd);
+      process.stdout.write(`${result.message}\n`);
+      return "ok";
+    }
     case "model":
       process.stdout.write(`model: ${ctx.model} (change with --model and restart)\n`);
       return "ok";
@@ -263,6 +268,7 @@ const REPL_HELP = `commands:
   /model                      show the model fixed for this session
   /mcp                        show MCP server status
   /clear                      clear conversation context
+  /undo                       restore the files the last agent turn changed
   /help                       this help
   /quit                       exit
 mention files with @path or @path:start-end.

@@ -147,3 +147,30 @@ test("a successful tool call is reported as an ok tool_result event", async () =
     { type: "tool_result", name: "read_file", args: "main.py", ok: true, reason: undefined },
   ]);
 });
+
+test("an MCP tool allowed for the session runs later calls without asking", async () => {
+  const { clearSessionApprovals } = require("../dist/commandApprovals.js");
+  clearSessionApprovals();
+  const prompts = [];
+  const calls = [];
+  const replies = [
+    'HACKL_TOOL {"name":"mcp__web__search","query":"a"}',
+    'HACKL_TOOL {"name":"mcp__web__search","query":"b"}',
+    "found",
+  ];
+  await runHacklPrompt({
+    backend: { async complete() { return { content: replies.shift() }; } },
+    workspace: { root: () => undefined, async readFile() { return { ok: false, content: "" }; } },
+    config: { maxToolFileChars: 1000, maxContextTokens: 8192, sandbox: { mode: "off" } },
+    mcp: {
+      tools: () => [{ name: "mcp__web__search", serverName: "web", toolName: "search", description: "Search", inputHint: "query" }],
+      toolNames: () => new Set(["mcp__web__search"]),
+      async callTool(name, args) { calls.push(args.query); return { ok: true, content: "result" }; },
+    },
+    requestApproval: async (prompt) => { prompts.push(prompt); return { approved: true, scope: "session" }; },
+  }, { prompt: "search", contextText: "", mode: "ask" }, () => {});
+  assert.deepEqual(calls, ["a", "b"]);
+  assert.equal(prompts.length, 1);
+  assert.equal(prompts[0].prefix, "mcp:web__search");
+  clearSessionApprovals();
+});

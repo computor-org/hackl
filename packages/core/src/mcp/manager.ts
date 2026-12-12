@@ -75,7 +75,9 @@ export function createMcpManager(options: { debug?: DebugLog } = {}): McpManager
   }
 
   async function openClient(_name: string, config: McpServerConfig): Promise<McpClient> {
-    const client = new McpClient(createTransport(config));
+    // config.timeout is in milliseconds, as in opencode configs; slow tools
+    // such as PDF reading need more than the one-minute default.
+    const client = new McpClient(createTransport(config), config.timeout);
     try {
       await client.connect({ name: "hackl", version: "0.0.67" });
     } catch (error) {

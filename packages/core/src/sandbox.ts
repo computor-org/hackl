@@ -150,8 +150,12 @@ export function seatbeltProfile(writable: string[], network: boolean, limits: Sa
   for (const dir of writable) {
     for (const variant of macosAliases(dir)) lines.push(`(allow file-write* (subpath ${sbplString(variant)}))`);
   }
-  for (const file of limits.readOnly) lines.push(`(deny file-write* (subpath ${sbplString(file)}))`);
-  for (const entry of limits.hidden) lines.push(`(deny file-read* file-write* (${entry.directory ? "subpath" : "literal"} ${sbplString(entry.path)}))`);
+  for (const file of limits.readOnly) {
+    for (const variant of macosAliases(file)) lines.push(`(deny file-write* (subpath ${sbplString(variant)}))`);
+  }
+  for (const entry of limits.hidden) {
+    for (const variant of macosAliases(entry.path)) lines.push(`(deny file-read* file-write* (${entry.directory ? "subpath" : "literal"} ${sbplString(variant)}))`);
+  }
   if (!network) {
     lines.push("(deny network*)");
     lines.push("(allow network* (remote unix-socket))");

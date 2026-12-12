@@ -280,12 +280,17 @@ try {
       },
     }));
   });
+  // Every request can be denied, also one without a command prefix.
+  assert.equal(await page.locator(".approval").last().locator("button", { hasText: "Deny" }).count(), 1);
   await page.locator(".approval button", { hasText: "Run" }).click();
   await waitFor(page, () => window.__hacklPosted?.some((message) => message.type === "approvalResponse"), diagnostics);
   assert.deepEqual(
     await page.evaluate(() => window.__hacklPosted.find((message) => message.type === "approvalResponse")),
     { type: "approvalResponse", approvalId: "42", approved: true, scope: "once" },
   );
+  // The answered card shrinks to its outcome.
+  assert.equal(await page.locator(".approval").last().locator(".approval-outcome").innerText(), "Allowed once");
+  assert.equal(await page.locator(".approval").last().locator("button").count(), 0);
   await page.evaluate(() => {
     window.dispatchEvent(new MessageEvent("message", {
       data: {

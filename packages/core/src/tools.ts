@@ -8,7 +8,14 @@ export type ToolRequest =
   | ReplaceTextRequest
   | CreateFileRequest
   | SearchFilesRequest
-  | RunCommandRequest;
+  | RunCommandRequest
+  | ReadSkillRequest;
+
+export interface ReadSkillRequest {
+  name: "read_skill";
+  skill: string;
+  file?: string;
+}
 
 export interface ReadFileRequest {
   name: "read_file";
@@ -56,6 +63,8 @@ export interface RunCommandRequest {
 export interface ToolResult {
   ok: boolean;
   content: string;
+  // Images for the model to look at (data URLs), sent with the result.
+  images?: string[];
 }
 
 export const ASK_TOOL_INSTRUCTIONS = [
@@ -153,6 +162,11 @@ export function parseToolRequest(content: string): ToolRequest | undefined {
     if (name === "create_file") {
       return parseCreateFileRequest(payload);
     }
+    if (name === "read_skill") {
+      const skill = stringValue(payload.skill, payload.skill_name, payload.id);
+      const file = stringValue(payload.file, payload.path);
+      return skill ? { name: "read_skill", skill, ...(file ? { file } : {}) } : undefined;
+    }
     if (name !== "read_file" && name !== "replace_text") {
       return undefined;
     }
@@ -184,6 +198,7 @@ export const BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "create_file",
   "search_files",
   "run_command",
+  "read_skill",
 ]);
 
 export function isMcpToolRequest(request: AnyToolRequest): request is McpToolRequest {

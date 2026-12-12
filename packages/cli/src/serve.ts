@@ -85,6 +85,7 @@ async function serveWebUi(
       staticAssets: WEBUI_ASSETS,
       backend: agent.backend,
       sessionConfig: agent.sessionConfig,
+      mcp: agent.mcp,
       endpoint: agent.endpoint,
       model: agent.model,
     });

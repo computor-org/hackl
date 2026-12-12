@@ -29,7 +29,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     basket?: BasketBridge,
     resolveReviewTargets?: ReviewTargetResolver,
   ) {
-    this.session = new ChatSession(onPrompt, basket, resolveReviewTargets);
+    this.session = new ChatSession(onPrompt, basket, resolveReviewTargets, () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath);
   }
 
   setBackendSetter(setter: BackendSetter): void {

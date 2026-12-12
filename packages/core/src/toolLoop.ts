@@ -163,7 +163,7 @@ export async function completeWithTools(options: ToolLoopOptions): Promise<ToolL
     });
     options.debug?.("toolLoop.toolResult", { toolCalls, request, result });
     const resultMessage = buildToolResultMessage(request, result);
-    messages.push({ role: "user", content: resultMessage });
+    messages.push({ role: "user", content: resultMessage, ...(result.images?.length ? { images: result.images } : {}) });
     transcript.push({ role: "assistant", content }, { role: "user", content: historyResult(resultMessage) });
     reportTokenBudget(messages, options);
   }
@@ -200,6 +200,9 @@ function toolArgs(request: AnyToolRequest): string {
   }
   if (request.name === "run_command") {
     return commandLine(request);
+  }
+  if (request.name === "read_skill") {
+    return request.file ? `${request.skill} ${request.file}` : request.skill;
   }
   return request.query;
 }

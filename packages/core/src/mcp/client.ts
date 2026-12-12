@@ -106,11 +106,19 @@ export class StdioTransport implements McpTransport {
   private handler: (message: JsonRpcMessage) => void = () => {};
   private buffer = "";
   private exitError: Error | undefined;
+  // Server logs would interleave with the chat in a terminal; only their end
+  // is kept, to explain a server that exits.
+  private stderrTail = "";
 
   constructor(command: string, args: string[], env: Record<string, string>) {
-    this.child = spawn(command, args, { env, stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
+    this.child = spawn(command, args, { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    this.child.stderr!.setEncoding("utf8");
+    this.child.stderr!.on("data", (chunk: string) => { this.stderrTail = (this.stderrTail + chunk).slice(-1000); });
     this.child.on("error", (error) => { this.exitError = error; });
-    this.child.on("exit", (code) => { this.exitError ??= new Error(`MCP server exited with code ${code}`); });
+    this.child.on("exit", (code) => {
+      const last = this.stderrTail.trim().split("\n").at(-1);
+      this.exitError ??= new Error(`MCP server exited with code ${code}${last ? `: ${last}` : ""}`);
+    });
     this.child.stdout!.setEncoding("utf8");
     this.child.stdout!.on("data", (chunk: string) => this.read(chunk));
   }

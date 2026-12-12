@@ -40,6 +40,7 @@ async function start(): Promise<void> {
     staticDir: path.join(__dirname, "webui"),
     backend: agent.backend,
     sessionConfig: agent.sessionConfig,
+    mcp: agent.mcp,
     endpoint: agent.endpoint,
     model: agent.model,
   });

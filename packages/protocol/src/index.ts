@@ -12,6 +12,8 @@ export type { SessionEvent, ApprovalRequest, ConversationMessage, PromptMode, En
 export interface PromptMessage {
   type: "prompt";
   prompt: string;
+  // Data URLs of attached images, for a multimodal model.
+  images?: string[];
   mode: PromptMode;
   createAnnotations?: boolean;
 }

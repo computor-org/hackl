@@ -7,13 +7,15 @@
   "scripts": {
     "build": "node esbuild.mjs",
     "compile": "tsc -p .",
-    "test": "tsc -p . && node esbuild.mjs && node --test tests/*.test.cjs"
+    "test": "tsc -p . && node esbuild.mjs && node --test tests/*.test.cjs",
+    "test:ui": "npm run build && node scripts/run-webui-smoke.mjs"
   },
   "dependencies": {
     "@hackl/protocol": "*"
   },
   "devDependencies": {
     "katex": "^0.19.0",
-    "markdown-it": "^15.0.3"
+    "markdown-it": "^15.0.3",
+    "@hackl/server": "*"
   }
 }

@@ -1,7 +1,9 @@
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
+import { imageMimeType } from "@hackl/core";
 import type { HacklTarget } from "@hackl/core";
 
 const MAX_TEXT_CHARS = 4000;
@@ -17,6 +19,8 @@ export interface GatherContextInput {
 export interface GatheredContext {
   contextText: string;
   targets: HacklTarget[];
+  // Images named with @path, as data URLs.
+  images: string[];
 }
 
 let counter = 0;
@@ -36,7 +40,15 @@ export function gatherContext(input: GatherContextInput): GatheredContext {
   }
 
   const targets: HacklTarget[] = [];
+  const images: string[] = [];
   for (const ref of fileMentions(input.prompt)) {
+    // An image the user names may lie anywhere, such as ~/Downloads: they
+    // chose to show it.
+    const image = imageMention(input.cwd, ref.rel);
+    if (image) {
+      images.push(image);
+      continue;
+    }
     const target = fileTarget(input.cwd, ref);
     if (target) targets.push(target);
   }
@@ -49,7 +61,21 @@ export function gatherContext(input: GatherContextInput): GatheredContext {
     if (target) targets.push(target);
   }
 
-  return { contextText: lines.join("\n"), targets };
+  return { contextText: lines.join("\n"), targets, images };
+}
+
+const MAX_IMAGE_BYTES = 8_000_000;
+
+function imageMention(cwd: string, rel: string): string | undefined {
+  const mime = imageMimeType(rel);
+  if (!mime) return undefined;
+  const file = path.resolve(cwd, rel.startsWith("~/") ? path.join(os.homedir(), rel.slice(2)) : rel);
+  try {
+    if (fs.statSync(file).size > MAX_IMAGE_BYTES) return undefined;
+    return `data:${mime};base64,${fs.readFileSync(file).toString("base64")}`;
+  } catch {
+    return undefined;
+  }
 }
 
 // Extract @path or @path:start-end mentions from the prompt.

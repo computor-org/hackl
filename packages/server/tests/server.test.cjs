@@ -25,12 +25,20 @@ function stubBackend(scripts) {
   };
 }
 
+// A scratch workspace: agent turns record undo checkpoints of it, and /undo
+// restores them, which must never reach this checkout.
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
 async function withServer(options, fn) {
-  const server = await createHacklServer({ cwd: process.cwd(), sessionConfig, ...options });
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "hackl-server-"));
+  const server = await createHacklServer({ cwd, sessionConfig, ...options });
   try {
     await fn(server);
   } finally {
     await server.close();
+    fs.rmSync(cwd, { recursive: true, force: true });
   }
 }
 
@@ -175,4 +183,30 @@ test("allows yolo mode when started with allowYolo", async () => {
     });
     assert.equal(state.yoloAllowed, true);
   });
+});
+
+test("an image sent with a prompt reaches the model, other data URLs do not", async () => {
+  const seen = [];
+  const backend = { async complete(messages) { seen.push(messages.at(-1)); return { content: "A chart." }; } };
+  const png = "data:image/png;base64,iVBORw0KGgo=";
+  await withServer({ backend }, async (server) => {
+    const ws = connect(server);
+    ws.on("open", () => ws.send(JSON.stringify({ type: "prompt", mode: "ask", prompt: "what is this?", images: [png, "data:text/html;base64,PGI+"] })));
+    await drive(ws, (m) => m.type === "done");
+    ws.close();
+  });
+  assert.deepEqual(seen[0].images, [png]);
+});
+
+test("/undo answers without starting a model turn", async () => {
+  let calls = 0;
+  const backend = { async complete() { calls += 1; return { content: "x" }; } };
+  await withServer({ backend }, async (server) => {
+    const ws = connect(server);
+    ws.on("open", () => ws.send(JSON.stringify({ type: "prompt", mode: "agent", prompt: "/undo" })));
+    const messages = await drive(ws, (m) => m.type === "done" || m.type === "error");
+    ws.close();
+    assert.ok(messages.some((m) => (m.type === "error" || m.type === "done") && /undo/i.test(m.message ?? m.content ?? "")), JSON.stringify(messages));
+  });
+  assert.equal(calls, 0);
 });

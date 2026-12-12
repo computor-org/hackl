@@ -75,24 +75,24 @@ test("parseCodexModelCatalog reads visible models and effective context windows"
 
 test("auth.json parsing maps chatgpt/apikey/none", async () => {
   clearCodexDetectionCache();
-  // We exercise readAuthMode indirectly by stubbing version detection: point
-  // command at /bin/true so it always exits 0.
+  // readAuthMode is exercised through detection with a command that answers
+  // --version on every platform (node; /bin/true is missing on macOS).
   const home1 = await tmpHome(JSON.stringify({ auth_mode: "chatgpt" }), "");
-  const r1 = await detectCodex({ command: "/bin/true", codexHome: home1, force: true });
+  const r1 = await detectCodex({ command: process.execPath, codexHome: home1, force: true });
   assert.equal(r1.authMode, "chatgpt");
 
   clearCodexDetectionCache();
   const home2 = await tmpHome(JSON.stringify({ auth_mode: "apikey", OPENAI_API_KEY: "sk-x" }), "");
-  const r2 = await detectCodex({ command: "/bin/true", codexHome: home2, force: true });
+  const r2 = await detectCodex({ command: process.execPath, codexHome: home2, force: true });
   assert.equal(r2.authMode, "apikey");
 
   clearCodexDetectionCache();
   const home3 = await tmpHome("{ not valid json", "");
-  const r3 = await detectCodex({ command: "/bin/true", codexHome: home3, force: true });
+  const r3 = await detectCodex({ command: process.execPath, codexHome: home3, force: true });
   assert.equal(r3.authMode, "none");
 
   clearCodexDetectionCache();
   const home4 = await tmpHome(JSON.stringify({ OPENAI_API_KEY: "sk-x" }), "");
-  const r4 = await detectCodex({ command: "/bin/true", codexHome: home4, force: true });
+  const r4 = await detectCodex({ command: process.execPath, codexHome: home4, force: true });
   assert.equal(r4.authMode, "apikey");
 });

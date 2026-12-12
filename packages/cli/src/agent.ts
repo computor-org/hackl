@@ -5,6 +5,7 @@ import {
   createNodeWorkspaceHost,
   createMcpManager,
   runHacklPrompt,
+  detectVision,
   requiresNonLocalEndpointApproval,
   detectCodex,
   pickAvailableModel,
@@ -100,6 +101,7 @@ export async function createAgentContext(input: CreateAgentInput): Promise<Agent
       sandbox: config.sandbox,
       remoteBackend: Boolean(args.codex) || requiresNonLocalEndpointApproval(target.endpoint),
       privatePaths: config.privatePaths,
+      vision: args.codex ? undefined : await detectVision(target.endpoint, target.model),
     },
     mcp,
     requestApproval: input.requestApproval,
@@ -122,7 +124,7 @@ export interface RunTurnInput {
 
 // Returns the messages the turn adds to the history after the prompt.
 export async function runTurn(ctx: AgentContext, input: RunTurnInput): Promise<ConversationMessage[]> {
-  const { contextText, targets } = gatherContext({
+  const { contextText, targets, images } = gatherContext({
     cwd: ctx.cwd,
     prompt: input.prompt,
     staged: input.staged,
@@ -140,6 +142,7 @@ export async function runTurn(ctx: AgentContext, input: RunTurnInput): Promise<C
       createAnnotations: input.createAnnotations,
       maxToolCalls: ctx.config.maxToolCalls,
       signal: input.signal,
+      images,
     },
     (event) => input.renderer.handle(event),
   ).catch((error: unknown) => {

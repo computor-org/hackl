@@ -123,6 +123,47 @@ installs, paths outside the workspace) ask with a warning. Shell operators
 (`&&`, `|`, `>`) need Yolo mode, because Agent mode starts commands without a
 shell.
 
+### Undo
+
+Before an agent turn first changes the workspace, Hackl records its files in a
+separate Git directory under `~/.local/state/hackl` (or the runtime directory).
+`/undo` in the CLI, the VS Code chat or the web UI restores the files the last
+turn changed and removes the files it created. Your own repository, index and
+history are never touched, files your `.gitignore` excludes are not recorded,
+and edits you made after that turn are rolled back with it.
+
+### Images and PDFs
+
+With a multimodal model (Qwen4 with its projector) Hackl sends images to the
+model: `@shot.png` in a CLI prompt, pasted or dropped into the VS Code chat or
+attached in the web UI, and image files the agent opens with `read_file`.
+Hackl asks the server whether the model takes images and tells a text-only
+model that it cannot. `read_file` on a PDF returns its text through poppler's
+`pdftotext`, twenty pages at a time, when that is installed; otherwise the
+model uses a PDF tool from an MCP server.
+
+### Instructions, skills and MCP servers
+
+Hackl follows your own instruction file in every project: the first of
+`~/.config/hackl/AGENTS.md`, `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md`.
+Then come the project's `AGENTS.md` (or `CLAUDE.md`) files from the repository
+root down to the workspace folder.
+
+Skills are folders with a `SKILL.md` whose front matter has a `name` and a
+`description`, in `~/.config/hackl/skills`, `~/.agents/skills` or the project's
+`.agents/skills`. The model sees their names and descriptions and loads a skill
+when a task matches it.
+
+MCP servers in the `mcp` block of `~/.config/hackl/config.json` serve the CLI,
+the web UI, the desktop app and VS Code, where `hackl.mcp` adds to them:
+
+```json
+{ "mcp": { "search": { "type": "local", "command": ["my-mcp-server", "--stdio"] } } }
+```
+
+Each MCP tool call asks first, and the answer can cover the tool once, for the
+session or always.
+
 ### Private folders
 
 A workspace under one of the `privatePaths` works only with a local model. With

@@ -1,4 +1,4 @@
-import { displayHistory, historyMessages } from "@hackl/core";
+import { displayHistory, historyMessages, undoLastTurn } from "@hackl/core";
 import type { ApprovalAnswer, ApprovalScope, ConversationMessage, PromptMode } from "@hackl/core";
 import type { BasketSnapshot, HacklTarget } from "./basket";
 import type { HacklAnnotation } from "./annotations";
@@ -22,6 +22,8 @@ export function isAllowedWebviewCommand(command: string): boolean {
 export interface ChatIncomingMessage {
   type: string;
   prompt?: string;
+  // Data URLs of images pasted into the composer.
+  images?: unknown;
   mode?: PromptMode;
   approvalId?: string;
   approved?: boolean;
@@ -35,6 +37,14 @@ export interface ChatIncomingMessage {
 
 export interface HacklRequestOptions {
   createAnnotations?: boolean;
+  images?: string[];
+}
+
+// Only image data URLs from the webview, at most four.
+export function promptImages(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const images = value.filter((item): item is string => typeof item === "string" && /^data:image\/(?:png|jpeg|gif|webp|bmp);base64,/.test(item)).slice(0, 4);
+  return images.length ? images : undefined;
 }
 
 export const DEFAULT_ANNOTATION_PROMPT = "Review the attached context and produce Hackl annotations.";
@@ -151,6 +161,7 @@ export class ChatSession {
     private readonly onPrompt: PromptHandler,
     private readonly basket?: BasketBridge,
     private readonly resolveReviewTargets?: ReviewTargetResolver,
+    private readonly workspaceRoot?: () => string | undefined,
   ) {}
 
   dispose(): void {
@@ -166,6 +177,17 @@ export class ChatSession {
   ): Promise<void> {
     await post({ type: "userPrompt", text: prompt });
     await this.handlePrompt(prompt, mode, options, post);
+  }
+
+  // Puts the files back to before the last agent turn that changed them.
+  private async undo(post: ChatPost): Promise<void> {
+    const root = this.workspaceRoot?.();
+    if (!root) {
+      await post({ type: "error", text: "Open a folder to undo agent changes." });
+      return;
+    }
+    const result = await undoLastTurn(root);
+    await post(result.ok ? { type: "answer", text: result.message } : { type: "error", text: result.message });
   }
 
   async handle(message: ChatIncomingMessage, post: ChatPost): Promise<void> {
@@ -213,7 +235,7 @@ export class ChatSession {
       await this.handlePrompt(
         message.prompt,
         normalizeMode(message.mode),
-        { createAnnotations: Boolean(message.createAnnotations) },
+        { createAnnotations: Boolean(message.createAnnotations), images: promptImages(message.images) },
         post,
       );
     }
@@ -225,6 +247,10 @@ export class ChatSession {
     options: HacklRequestOptions,
     post: ChatPost,
   ): Promise<void> {
+    if (rawPrompt?.trim() === "/undo") {
+      await this.undo(post);
+      return;
+    }
     const parsed = parseSlashCommand(rawPrompt ?? "");
     const hasAnnotationContext = hasAnnotationNoteTargets(this.basket?.snapshot().targets ?? []);
     const prompt = parsed.kind === "review"

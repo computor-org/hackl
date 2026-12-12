@@ -3,6 +3,18 @@ import { normalizeOpenAIEndpoint } from "./openAIEndpoint";
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
+  // Images (data URLs) sent with a user message to a multimodal model.
+  images?: string[];
+}
+
+// The OpenAI-compatible wire form: a message with images becomes a list of
+// content parts.
+export function wireMessage(message: ChatMessage): { role: string; content: unknown } {
+  if (!message.images?.length) return { role: message.role, content: message.content };
+  return {
+    role: message.role,
+    content: [{ type: "text", text: message.content }, ...message.images.map((url) => ({ type: "image_url", image_url: { url } }))],
+  };
 }
 
 export interface ChatClientOptions {
@@ -123,7 +135,7 @@ class OpenAICompatibleBackend implements ChatBackend {
   ): Record<string, unknown> {
     const body: Record<string, unknown> = {
         model: this.options.model,
-        messages,
+        messages: messages.map(wireMessage),
         stream,
         temperature: 0.2,
     };

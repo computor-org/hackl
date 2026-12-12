@@ -177,3 +177,12 @@ test("displayHistory hides tool calls and isTurnStart counts prompts", () => {
   assert.deepEqual(displayHistory(history).map((message) => message.content), ["prompt 0", "answer 0", "prompt 1", "answer 1"]);
   assert.equal(history.filter(isTurnStart).length, 2);
 });
+
+test("the environment block tells agent mode what the sandbox allows and stays out of ask mode", () => {
+  const { environmentBlock } = require("../dist/environment.js");
+  const when = new Date("2026-12-12T10:00:00Z");
+  const agent = environmentBlock("agent", "/w", { mode: "off" }, when);
+  assert.match(agent, /^environment:\n- system: .+, shell .+\n- date: 2026-12-12\n- workspace: \/w\n- commands: no sandbox$/);
+  assert.doesNotMatch(environmentBlock("ask", "/w", { mode: "off" }, when), /commands:/);
+  assert.match(environmentBlock("agent", "/w", { mode: "wrapper", wrapper: ["wsl.exe"] }, when), /commands: run through wsl\.exe/);
+});

@@ -37,6 +37,8 @@ body {
 
 #brand { font-weight: 600; }
 .spacer { flex: 1; }
+[hidden] { display: none !important; }
+
 .muted { color: var(--muted); font-size: 12px; }
 
 #engine-panel {
@@ -138,6 +140,8 @@ body {
 .approval .title { font-weight: 600; }
 .approval .detail { white-space: pre-wrap; color: var(--muted); font-size: 12px; margin: 6px 0; }
 .approval .actions { display: flex; gap: 8px; }
+.approval .outcome { color: var(--muted); font-size: 12px; }
+.approval.resolved { padding-top: 4px; padding-bottom: 4px; }
 
 #status { color: var(--muted); font-size: 12px; min-height: 16px; }
 
@@ -184,4 +188,31 @@ pre {
   padding: 8px;
   overflow-x: auto;
   white-space: pre;
+}
+
+#images {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding-bottom: 4px;
+}
+
+.image-chip {
+  padding: 0;
+  border: 1px solid currentColor;
+  background: none;
+  cursor: pointer;
+}
+
+.image-chip img {
+  display: block;
+  height: 40px;
+  max-width: 80px;
+  object-fit: cover;
+}
+
+#attach {
+  cursor: pointer;
+  font-size: 0.9em;
+  opacity: 0.8;
 }
