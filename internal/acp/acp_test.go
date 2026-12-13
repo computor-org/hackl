@@ -75,7 +75,7 @@ func start(t *testing.T, backend chat.Backend, answer string) (*client, string) 
 		case "session/update":
 			c.updates = append(c.updates, p["update"].(map[string]any))
 		case "session/request_permission":
-			c.updates = append(c.updates, map[string]any{"sessionUpdate": "permission", "options": p["options"], "toolCall": p["toolCall"]})
+			c.updates = append(c.updates, map[string]any{"sessionUpdate": "permission", "options": p["options"], "toolCall": p["toolCall"], "_meta": p["_meta"]})
 			return map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": c.answer}}, nil
 		}
 		return nil, nil
@@ -153,6 +153,10 @@ func TestCommandsAskThroughRequestPermission(t *testing.T) {
 	}
 	if perm == nil || perm["toolCall"].(map[string]any)["toolCallId"] != "c7" || len(perm["options"].([]any)) != 4 {
 		t.Fatalf("%v", perm)
+	}
+	request, _ := perm["_meta"].(map[string]any)["hackl"].(map[string]any)
+	if request["prefix"] != "git branch" || request["approveLabel"] != "Run" || len(request["scopes"].([]any)) != 3 || request["title"] == "" {
+		t.Errorf("structured request %v", request)
 	}
 	var failed bool
 	for _, u := range c.updates {

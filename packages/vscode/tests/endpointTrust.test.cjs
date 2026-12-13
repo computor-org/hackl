@@ -3,7 +3,6 @@ const test = require("node:test");
 const {
   clearTrustedEndpoints,
   isEndpointTrusted,
-  normalizeTrustedEndpoint,
   trustEndpoint,
 } = require("../dist/endpointTrust.js");
 
@@ -15,9 +14,9 @@ function memoryStore() {
   };
 }
 
-test("trusted endpoint normalization ignores a trailing slash", async () => {
+test("only the trusted endpoint is trusted", async () => {
   const store = memoryStore();
-  await trustEndpoint(store, "https://gateway.example/v1/");
+  await trustEndpoint(store, "https://gateway.example/v1");
   assert.equal(isEndpointTrusted(store, "https://gateway.example/v1"), true);
   assert.equal(isEndpointTrusted(store, "https://other.example/v1"), false);
 });
@@ -29,9 +28,8 @@ test("trusted endpoints can be revoked", async () => {
   assert.equal(isEndpointTrusted(store, "https://gateway.example/v1"), false);
 });
 
-test("invalid endpoints are never trusted", async () => {
+test("an empty endpoint is never trusted", async () => {
   const store = memoryStore();
-  await trustEndpoint(store, "not a url");
-  assert.equal(normalizeTrustedEndpoint("not a url"), undefined);
-  assert.equal(isEndpointTrusted(store, "not a url"), false);
+  await trustEndpoint(store, "");
+  assert.equal(isEndpointTrusted(store, ""), false);
 });

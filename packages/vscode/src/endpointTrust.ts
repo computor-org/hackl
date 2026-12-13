@@ -5,27 +5,15 @@ export interface EndpointTrustStore {
   update(key: string, value: unknown): PromiseLike<void>;
 }
 
-export function normalizeTrustedEndpoint(endpoint: string): string | undefined {
-  try {
-    const url = new URL(endpoint.trim());
-    url.hash = "";
-    return url.toString().replace(/\/+$/, "");
-  } catch {
-    return undefined;
-  }
-}
-
+// Endpoints arrive in the binary's normalized form, so equal ones match.
 export function isEndpointTrusted(store: EndpointTrustStore | undefined, endpoint: string): boolean {
-  const normalized = normalizeTrustedEndpoint(endpoint);
-  if (!store || !normalized) return false;
-  return trustedEndpoints(store).includes(normalized);
+  return Boolean(store && endpoint && trustedEndpoints(store).includes(endpoint));
 }
 
 export async function trustEndpoint(store: EndpointTrustStore | undefined, endpoint: string): Promise<void> {
-  const normalized = normalizeTrustedEndpoint(endpoint);
-  if (!store || !normalized) return;
+  if (!store || !endpoint) return;
   const trusted = new Set(trustedEndpoints(store));
-  trusted.add(normalized);
+  trusted.add(endpoint);
   await store.update(TRUSTED_ENDPOINTS_KEY, [...trusted].sort());
 }
 

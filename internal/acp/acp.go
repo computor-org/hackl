@@ -316,7 +316,12 @@ func (s *Server) approver(sessionID string) tools.Approver {
 				OptionID string `json:"optionId"`
 			} `json:"outcome"`
 		}
-		if err := s.conn.Call(ctx, "session/request_permission", map[string]any{"sessionId": sessionID, "toolCall": call, "options": options}, &res); err != nil {
+		// Hackl's own clients show the request as it is instead of parsing
+		// it back out of the option names.
+		meta := r
+		meta.Risky = r.Risky || r.Unsandboxed
+		params := map[string]any{"sessionId": sessionID, "toolCall": call, "options": options, "_meta": map[string]any{"hackl": meta}}
+		if err := s.conn.Call(ctx, "session/request_permission", params, &res); err != nil {
 			return tools.Approval{}
 		}
 		if res.Outcome.Outcome != "selected" {

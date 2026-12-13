@@ -238,11 +238,13 @@ func ListModels(ctx context.Context, endpoint, key string) []string {
 	return modelIDs(body)
 }
 
-// NonLocal reports an endpoint outside this machine.
+// NonLocal reports an endpoint outside this machine. One without a host it
+// cannot place counts as outside, so privacy gates fail closed.
 func NonLocal(endpoint string) bool {
-	u, err := url.Parse(strings.TrimSpace(endpoint))
+	e := strings.TrimSpace(endpoint)
+	u, err := url.Parse(e)
 	if err != nil || u.Host == "" {
-		return false
+		return e != ""
 	}
 	h := strings.ToLower(strings.Trim(u.Hostname(), "[]"))
 	return !(h == "localhost" || h == "::1" || strings.HasPrefix(h, "127."))

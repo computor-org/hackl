@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/computor-org/hackl/internal/engine"
 	"github.com/computor-org/hackl/internal/fim"
 	"github.com/computor-org/hackl/internal/jsonrpc"
 )
@@ -267,7 +268,7 @@ func (s *Server) resolve(done chan struct{}) {
 	s.mu.Lock()
 	s.client = &fim.Client{Root: root, Endpoint: endpoint, Model: model, Key: key, Support: support}
 	s.mu.Unlock()
-	s.status("ready", model, fmt.Sprintf("Inline autocomplete is on - %s - FIM %s.", model, support.Dialect))
+	s.status("ready", engine.ShortLabel(model), fmt.Sprintf("Inline autocomplete is on - %s - FIM %s.", model, support.Dialect))
 }
 
 func (s *Server) fail(msg string) {

@@ -70,31 +70,6 @@ export function pickAvailableModel(models: readonly string[], preferred?: string
   return models[0];
 }
 
-export function normalizeOpenAIEndpoint(value: string): string {
-  const trimmed = value.trim().replace(/\/+$/, "");
-  if (!trimmed) return trimmed;
-  try {
-    const url = new URL(trimmed);
-    url.hash = "";
-    url.pathname = url.pathname === "" || url.pathname === "/" ? "/v1" : url.pathname.replace(/\/+$/, "");
-    return url.toString().replace(/\/+$/, "");
-  } catch {
-    return trimmed;
-  }
-}
-
-export function requiresNonLocalEndpointApproval(endpoint: string | undefined): boolean {
-  const configured = endpoint?.trim();
-  if (!configured) return false;
-  try {
-    const host = new URL(normalizeOpenAIEndpoint(configured)).hostname.toLowerCase().replace(/^\[|\]$/g, "");
-    return !(host === "localhost" || host === "::1" || host.startsWith("127."));
-  } catch {
-    return false;
-  }
-}
-
-
 // --- Context targets (the "basket") ---
 
 export interface BaseTarget {
@@ -427,5 +402,5 @@ export function autocompleteStatusView(enabled: boolean, server: AutocompleteSer
     return { text: starting ? "$(loading~spin) Hackl AC: starting model" : "$(loading~spin) Hackl AC", tooltip: server.detail, warning: false };
   }
   if (server.state === "unavailable") return { text: "$(circle-slash) Hackl AC", tooltip: `${server.detail} Click to retry.`, warning: true };
-  return { text: `$(sparkle-filled) ${server.text ? shortModelLabel(server.text) : "Hackl AC"}`, tooltip: `${server.detail} Click to turn off.`, warning: false };
+  return { text: `$(sparkle-filled) ${server.text || "Hackl AC"}`, tooltip: `${server.detail} Click to turn off.`, warning: false };
 }
