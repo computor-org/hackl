@@ -93,7 +93,13 @@ type Options struct {
 	// EnableThinking overrides the backend's setting when not nil.
 	EnableThinking *bool
 	Tools          []ToolSpec
+	// MaxCallArguments ends the stream with ErrCallTooLong once one tool
+	// call's arguments grow past it; 0 means no limit.
+	MaxCallArguments int
 }
+
+// ErrCallTooLong reports a tool call cut at Options.MaxCallArguments.
+var ErrCallTooLong = errors.New("tool call arguments too long")
 
 // Backend answers chat requests.
 type Backend interface {
@@ -333,7 +339,7 @@ func (b *OpenAI) complete(ctx context.Context, messages []Message, o Options) (C
 		return Completion{}, &statusError{resp.StatusCode, e.Error.Message, requestError(b.endpoint, resp.StatusCode, e.Error.Message, strings.TrimSpace(b.cfg.APIKey) != "")}
 	}
 	if o.OnDelta != nil {
-		return readStream(resp.Body, o.OnDelta)
+		return readStream(resp.Body, o.OnDelta, o.MaxCallArguments)
 	}
 	return readWhole(resp.Body)
 }
@@ -431,6 +437,7 @@ type stream struct {
 	content, reasoning strings.Builder
 	calls              map[int]*ToolCall
 	onDelta            func(DeltaKind, string) error
+	maxCallArguments   int
 }
 
 func (st *stream) finish(err error) (Completion, error) {
@@ -506,6 +513,9 @@ func (st *stream) apply(data string) error {
 		}
 		call.Name += w.Function.Name
 		call.Arguments += w.Function.Arguments
+		if st.maxCallArguments > 0 && len(call.Arguments) > st.maxCallArguments {
+			return ErrCallTooLong
+		}
 	}
 	if t := ch.Delta.ReasoningContent + ch.Delta.Reasoning; t != "" {
 		st.reasoning.WriteString(t)
@@ -522,8 +532,8 @@ func (st *stream) apply(data string) error {
 
 // readStream reads server-sent events: data lines up to a blank line form
 // one event.
-func readStream(r io.Reader, onDelta func(DeltaKind, string) error) (Completion, error) {
-	st := &stream{calls: map[int]*ToolCall{}, onDelta: onDelta}
+func readStream(r io.Reader, onDelta func(DeltaKind, string) error, maxCallArguments int) (Completion, error) {
+	st := &stream{calls: map[int]*ToolCall{}, onDelta: onDelta, maxCallArguments: maxCallArguments}
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
 	var data strings.Builder

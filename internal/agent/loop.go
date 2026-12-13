@@ -61,6 +61,9 @@ const (
 	repeatCheckEvery   = 256
 	repeatTail         = 400
 	maxInvalid         = 2
+	// maxCallArguments cuts a call that degenerated into repeated keys well
+	// before the answer limit, while a file of about 1000 lines still fits.
+	maxCallArguments = 40000
 )
 
 var errEarlyStop = errors.New("early stop")
@@ -74,7 +77,7 @@ func (l *Loop) Turn(ctx context.Context, msgs []chat.Message) (Answer, error) {
 	}
 	var transcript []chat.Message
 	var last *lastResult
-	lastSig, repeated, compactions, used, textCalls := "", 0, 0, 0, 0
+	lastSig, repeated, compactions, used, textCalls, cuts := "", 0, 0, 0, 0, 0
 	invalid := map[string]int{}
 	for {
 		if err := ctx.Err(); err != nil {
@@ -94,6 +97,14 @@ func (l *Loop) Turn(ctx context.Context, msgs []chat.Message) (Answer, error) {
 		step, err := l.request(ctx, msgs, emit, l.Native)
 		if err != nil {
 			return Answer{}, err
+		}
+		if step.cut {
+			if cuts++; cuts > maxInvalid {
+				break
+			}
+			msgs = append(msgs, chat.Message{Role: chat.Assistant, Content: step.content, Reasoning: step.reasoning},
+				chat.Message{Role: chat.User, Content: fmt.Sprintf("HACKL_TOOL_RESULT cut error\n\nYour tool call grew past %d characters and was cut. Write a large file in parts: create it with the first part, then add the rest with replace_text.", maxCallArguments)})
+			continue
 		}
 		if step.repeated {
 			msgs = append(msgs, chat.Message{Role: chat.Assistant, Content: step.content},
@@ -317,6 +328,8 @@ type step struct {
 	nativeCalls        []chat.ToolCall
 	calls              []tools.Call
 	repeated           bool
+	// cut is set when a tool call outgrew maxCallArguments.
+	cut bool
 }
 
 // answer is the step's text as the turn's final answer.
@@ -392,7 +405,7 @@ func (l *Loop) request(ctx context.Context, msgs []chat.Message, emit func(Event
 		return nil
 	}}
 	if withTools && l.Native {
-		o.Tools = l.Specs
+		o.Tools, o.MaxCallArguments = l.Specs, maxCallArguments
 	}
 	c, err := l.Backend.Complete(ctx, msgs, o)
 	if len(o.Tools) > 0 && err != nil && !errors.Is(err, errEarlyStop) && ctx.Err() == nil && toolsRefused(err) {
@@ -409,6 +422,9 @@ func (l *Loop) request(ctx context.Context, msgs []chat.Message, emit func(Event
 		return l.request(ctx, msgs, emit, false)
 	}
 	emit(Event{Type: EvUsage, PromptTokens: c.Usage.PromptTokens, CompletionTokens: c.Usage.CompletionTokens, CachedTokens: c.Usage.CachedTokens})
+	if errors.Is(err, chat.ErrCallTooLong) {
+		return step{content: c.Content, reasoning: c.Reasoning, cut: true}, nil
+	}
 	if errors.Is(err, errEarlyStop) {
 		s.reasoning = c.Reasoning
 		s.calls = tools.ParseText(s.content, l.known)

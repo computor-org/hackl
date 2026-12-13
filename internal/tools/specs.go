@@ -23,14 +23,15 @@ var (
 			"glob":        prop("string", "Files to search, e.g. **/*.f90 or src/**/*.{ts,js}."),
 			"max_results": prop("integer", "Maximum results, at most 50."),
 		})}
+	// One shape only, so a call cannot mix the top-level and the list form.
 	replaceSpec = chat.ToolSpec{Name: ReplaceText,
-		Description: "Replace text in an existing file. old_text must match one place; indentation and trailing-space differences are tolerated. Several changes in one file go in one call as edits, applied in order and all or nothing.",
-		Parameters: obj([]string{"path"}, map[string]any{
-			"path":     prop("string", "Path relative to the workspace root."),
-			"old_text": prop("string", "Exact current text, with enough lines to be unique."),
-			"new_text": prop("string", "Replacement text."),
-			"edits": map[string]any{"type": "array", "description": "Several replacements in this file, instead of old_text and new_text.",
-				"items": obj([]string{"old_text", "new_text"}, map[string]any{"old_text": prop("string", ""), "new_text": prop("string", "")})},
+		Description: "Replace text in an existing file. Each old_text must match one place; indentation and trailing-space differences are tolerated. All changes to one file go in one call, applied in order and all or nothing.",
+		Parameters: obj([]string{"path", "edits"}, map[string]any{
+			"path": prop("string", "Path relative to the workspace root."),
+			"edits": map[string]any{"type": "array", "description": "Replacements in this file.",
+				"items": obj([]string{"old_text", "new_text"}, map[string]any{
+					"old_text": prop("string", "Exact current text, with enough lines to be unique."),
+					"new_text": prop("string", "Replacement text.")})},
 		})}
 	createSpec = chat.ToolSpec{Name: CreateFile,
 		Description: "Create a file with its whole content, parent folders included. Set overwrite to rewrite an existing file of up to 400 lines whole.",
