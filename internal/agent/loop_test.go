@@ -333,6 +333,25 @@ func TestSessionRefusesPrivateWorkspacesForRemoteModels(t *testing.T) {
 	}
 }
 
+func TestOnlyModesWithoutAShellGetAFileList(t *testing.T) {
+	ws := t.TempDir()
+	os.WriteFile(filepath.Join(ws, "a.f90"), []byte("end\n"), 0o644)
+	for mode, want := range map[prompt.Mode]bool{prompt.Work: true, prompt.Agent: false} {
+		b := &script{answers: []chat.Completion{{Content: "ok"}}}
+		s := &Session{Backend: b, Root: ws, Settings: Settings{Native: true, ContextTokens: 32768}}
+		s.Turn(context.Background(), TurnInput{Prompt: "list the files", Mode: mode}, nil)
+		var user string
+		for _, m := range b.requests[0] {
+			if m.Role == chat.User {
+				user += m.Content
+			}
+		}
+		if strings.Contains(user, "a.f90") != want || strings.Contains(user, "file name match") {
+			t.Errorf("%s: %q", mode, user)
+		}
+	}
+}
+
 func TestOrientationPrompts(t *testing.T) {
 	for p, want := range map[string]bool{"list the files": true, "Where am I?": true, "what is this project": true, "fix the bug": false} {
 		if IsOrientationPrompt(p) != want {
