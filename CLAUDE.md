@@ -112,15 +112,15 @@ npm run test:ui                 # web UI and chat view in Chromium
 Do not invent build commands when these exist. `go.mod` requires no module,
 and it stays so.
 
-After a change or a release, rebuild and reinstall the `hackl` on PATH so it
-matches the source:
+After a change, rebuild the `hackl` on PATH so it matches the source. A source
+build reports a dev version and never updates itself, and a release reaches an
+installed `hackl` through its own update:
 
 ```bash
 go build -o "$(command -v hackl)" ./cmd/hackl
 ```
 
-Updating the VS Code extension (`code --install-extension`) does not update the
-`hackl` on PATH, so do both.
+The VS Code extension runs the `hackl` it ships, not the one on PATH.
 
 ## Git Rules
 

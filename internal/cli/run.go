@@ -22,6 +22,7 @@ import (
 	"github.com/computor-org/hackl/internal/prompt"
 	"github.com/computor-org/hackl/internal/sessions"
 	"github.com/computor-org/hackl/internal/tools"
+	"github.com/computor-org/hackl/internal/update"
 )
 
 // errReported marks a failure the renderer already printed.
@@ -31,6 +32,9 @@ var errReported = errors.New("reported")
 func Main(argv []string) int {
 	if len(argv) > 0 && argv[0] == "__engine-host" {
 		return engineHost()
+	}
+	if len(argv) > 0 && argv[0] == "__update" {
+		return update.Child(app.Version)
 	}
 	a, err := Parse(argv)
 	if err != nil {
@@ -52,8 +56,13 @@ func Main(argv []string) int {
 	if a.Workflow != "" {
 		os.Setenv("HACKL_WORKFLOW", a.Workflow)
 	}
+	if a.Command != "update" {
+		update.Background(app.Version)
+	}
 	var code int
 	switch a.Command {
+	case "update":
+		code, err = Update()
 	case "serve":
 		code, err = Serve(a)
 	case "models":

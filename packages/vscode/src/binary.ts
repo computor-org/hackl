@@ -1,30 +1,18 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 
-// The hackl binary: the hackl.binaryPath setting, then one on PATH that speaks
-// this extension's protocol version, then the copy shipped in the VSIX.
-
-export const PROTOCOL_VERSION = "0.9";
+// The hackl binary: the hackl.binaryPath setting, else the copy shipped in the
+// VSIX. A hackl on PATH is ignored, since it updates on its own schedule and
+// the extension must match the binary it was built with.
 
 export function bundledBinary(extensionPath: string): string {
   return path.join(extensionPath, "bin", process.platform === "win32" ? "hackl.exe" : "hackl");
 }
 
-function versionOf(binary: string): string | undefined {
-  try {
-    const result = spawnSync(binary, ["--version"], { encoding: "utf8", timeout: 3000, windowsHide: true });
-    return result.status === 0 ? result.stdout.trim() : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 export function resolveBinary(extensionPath: string, configured: string | undefined): string {
   const explicit = configured?.trim();
   if (explicit) return explicit;
-  const onPath = versionOf("hackl");
-  if (onPath && onPath.startsWith(PROTOCOL_VERSION)) return "hackl";
   const bundled = bundledBinary(extensionPath);
   if (fs.existsSync(bundled)) {
     // A VSIX does not keep the executable bit everywhere.

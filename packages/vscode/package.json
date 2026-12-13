@@ -347,7 +347,7 @@
             "type": "string",
             "default": "",
             "scope": "machine",
-            "markdownDescription": "Path to the `hackl` binary. Empty uses a `hackl` on `PATH` of the matching version, else the copy shipped with the extension."
+            "markdownDescription": "Path to the `hackl` binary. Empty uses the copy shipped with the extension."
           },
           "hackl.endpoint": {
             "type": "string",
