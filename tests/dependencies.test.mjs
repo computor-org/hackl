@@ -15,12 +15,11 @@ const root = path.resolve(import.meta.dirname, "..");
 const manifests = ["package.json", ...fs.readdirSync(path.join(root, "packages")).map((name) => `packages/${name}/package.json`)]
   .filter((file) => fs.existsSync(path.join(root, file)));
 
-test("runtime dependencies are Hackl's own packages only", () => {
+test("there are no runtime dependencies", () => {
   for (const file of manifests) {
     const manifest = JSON.parse(fs.readFileSync(path.join(root, file), "utf8"));
     for (const field of ["dependencies", "optionalDependencies", "peerDependencies"]) {
-      const foreign = Object.keys(manifest[field] ?? {}).filter((name) => !name.startsWith("@hackl/"));
-      assert.deepEqual(foreign, [], `${file} ${field}`);
+      assert.deepEqual(Object.keys(manifest[field] ?? {}), [], `${file} ${field}`);
     }
   }
 });
@@ -28,7 +27,7 @@ test("runtime dependencies are Hackl's own packages only", () => {
 test("development dependencies stay on the fixed tool list", () => {
   for (const file of manifests) {
     const manifest = JSON.parse(fs.readFileSync(path.join(root, file), "utf8"));
-    const extra = Object.keys(manifest.devDependencies ?? {}).filter((name) => !name.startsWith("@hackl/") && !DEV_TOOLS.has(name));
+    const extra = Object.keys(manifest.devDependencies ?? {}).filter((name) => !DEV_TOOLS.has(name));
     assert.deepEqual(extra, [], `${file} devDependencies`);
   }
 });
