@@ -140,11 +140,11 @@ func TestPromptStreamsToolCallsAndTheAnswer(t *testing.T) {
 
 func TestCommandsAskThroughRequestPermission(t *testing.T) {
 	b := &scripted{answers: []chat.Completion{
-		{ToolCalls: []chat.ToolCall{{ID: "c7", Name: "run_command", Arguments: `{"cmd":"touch","args":["made"]}`}}},
+		{ToolCalls: []chat.ToolCall{{ID: "c7", Name: "bash", Arguments: `{"command":"git branch -D topic"}`}}},
 		{Content: "ok"},
 	}}
 	c, id := start(t, b, "reject")
-	c.conn.Call(context.Background(), "session/prompt", map[string]any{"sessionId": id, "prompt": []any{map[string]any{"type": "text", "text": "touch"}}}, nil)
+	c.conn.Call(context.Background(), "session/prompt", map[string]any{"sessionId": id, "prompt": []any{map[string]any{"type": "text", "text": "delete the branch"}}}, nil)
 	var perm map[string]any
 	for _, u := range c.updates {
 		if u["sessionUpdate"] == "permission" {

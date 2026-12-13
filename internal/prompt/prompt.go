@@ -49,7 +49,7 @@ func PermissionsFor(m Mode) Permissions {
 
 var orientation = []string{
 	"The ctx block is editor metadata and selection only, not the workspace inventory. Never infer file contents from a filename.",
-	"For workspace-orientation questions (what/where is this place, directory, project, or workspace; list/show files), inspect first with search_files using an empty query and glob **/*.",
+	"For workspace-orientation questions (what/where is this place, directory, project, or workspace; list/show files), list the workspace first.",
 }
 
 const selection = "If selection shown, 'this/that/it' = the selection."
@@ -81,15 +81,15 @@ var nativeTools = map[Mode][]string{
 	},
 	Agent: {
 		"Use a small tool loop to inspect, edit, run safe checks, and report. Keep steps few and focused.",
-		"Call independent tools together in one answer, for example several read_file or search_files calls, instead of one per turn.",
-		"Plain commands may be chained in run_command with &&, ||, ; and |, e.g. cd build && make -j4 or grep -n foo src/*.f90 | head -20; $(...), variables and here-documents need approval in the sandbox and are refused without one.",
-		"Read-only and build/test commands run directly; others, and risky ones such as rm or sudo, wait for the user's approval.",
+		"Call independent tools together in one answer, for example several read_file calls, instead of one per turn.",
+		"Find code with grep, find and ls in bash, and read the part you need with read_file.",
 		"Before you stop, verify with a build and a test that covers every case the task names, not just the first one; fix and rerun until it passes. Keep that test in one short file in the temp folder, such as /tmp, and change it with replace_text instead of writing it again.",
 		"Stop when done and summarize changed files plus command results.",
 	},
 	Yolo: {
 		"Use a small tool loop to inspect, edit, run any command, and report. Keep steps few and focused.",
-		"Call independent tools together in one answer, for example several read_file or search_files calls, instead of one per turn.",
+		"Call independent tools together in one answer, for example several read_file calls, instead of one per turn.",
+		"Find code with grep, find and ls in bash, and read the part you need with read_file.",
 		"Yolo mode runs commands through a shell with no policy and no approval prompt. Shell operators and pipes are allowed.",
 		"Before you stop, verify with a build and a test that covers every case the task names, not just the first one; fix and rerun until it passes. Keep that test in one short file in the temp folder, such as /tmp, and change it with replace_text instead of writing it again.",
 		"Nothing is blocked, so double-check destructive commands before running them. Stop when done and summarize changed files plus command results.",
@@ -104,14 +104,14 @@ var (
 		`HACKL_TOOL {"name":"read_file","path":"."}`,
 		`HACKL_TOOL {"name":"search_files","query":"text or file name","glob":"**/*","max_results":20}`,
 		"Need file text? Reply ONLY:",
-		`HACKL_TOOL {"name":"read_file","path":"X","start_line":1,"end_line":120}`,
+		`HACKL_TOOL {"name":"read_file","path":"X","offset":1,"limit":120}`,
 		"read_file on a folder lists its entries, folders end with /. Wait for HACKL_TOOL_RESULT, then answer.",
 	}
 	textEditing = []string{
 		"Search first when file names or locations are uncertain:",
 		`HACKL_TOOL {"name":"search_files","query":"text or file name","glob":"**/*.{ts,js}","max_results":20}`,
 		"Need file text? Reply ONLY:",
-		`HACKL_TOOL {"name":"read_file","path":"X","start_line":1,"end_line":120}`,
+		`HACKL_TOOL {"name":"read_file","path":"X","offset":1,"limit":120}`,
 		"To edit, reply ONLY:",
 		`HACKL_TOOL {"name":"replace_text","path":"X","old_text":"exact old text","new_text":"replacement text"}`,
 		`New file, or most of a small file rewritten? create_file writes it whole, parent folders included:`,
@@ -126,15 +126,13 @@ var (
 			"No shell commands. Stop when done and summarize changed files plus verification still needed.")...),
 		Agent: append([]string{"Use a small tool loop to inspect, edit, run safe checks, and report. Keep steps few and focused."}, append(textEditing,
 			"To run a check, reply ONLY:",
-			`HACKL_TOOL {"name":"run_command","cmd":"npm","args":["test"],"timeout_ms":120000}`,
-			`Plain commands may be chained in cmd with &&, ||, ; and |, e.g. {"name":"run_command","cmd":"cd build && make -j4"} or "grep -n foo src/*.f90 | head -20"; $(...), variables and here-documents need approval in the sandbox and are refused without one.`,
-			"Read-only and build/test commands run directly; others, and risky ones such as rm or sudo, wait for the user's approval.",
+			`HACKL_TOOL {"name":"bash","command":"cd build && make -j4","timeout":120}`,
 			"Before you stop, verify with a build and a test that covers every case the task names, not just the first one; fix and rerun until it passes. Keep that test in one short file in the temp folder, such as /tmp, and change it with replace_text instead of writing it again.",
 			"Stop when done and summarize changed files plus command results.")...),
 		Yolo: append([]string{"Use a small tool loop to inspect, edit, run any command, and report. Keep steps few and focused."}, append(textEditing,
 			"To run any command, reply ONLY:",
-			`HACKL_TOOL {"name":"run_command","cmd":"npm","args":["test"],"timeout_ms":120000}`,
-			`Yolo mode runs commands through a shell with no policy and no approval prompt. Shell operators and pipes are allowed: put the full command line in cmd, e.g. {"name":"run_command","cmd":"grep -r foo . | head"}.`,
+			`HACKL_TOOL {"name":"bash","command":"grep -rn foo . | head","timeout":120}`,
+			"Yolo mode runs commands through a shell with no sandbox and no approval prompt.",
 			"Nothing is blocked, so double-check destructive commands before running them. Stop when done and summarize changed files plus command results.")...),
 	}
 )

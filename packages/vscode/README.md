@@ -112,7 +112,9 @@ Local prompts stay between VS Code and the selected local server. Hackl has no
 telemetry and requires no sign-in for local use. Remote endpoints receive the
 prompt and context you send to them.
 
-Agent mode asks before commands outside its safe policy. Yolo mode removes that
+Agent mode runs commands in a sandbox that keeps writes in the workspace and
+temp folders, and asks before git commands that change history. Without a
+sandbox it asks before commands outside its safe policy. Yolo mode removes that
 approval boundary. Review changes with Git and use Yolo only in a disposable
 workspace.
 

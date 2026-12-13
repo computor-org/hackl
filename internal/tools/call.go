@@ -38,7 +38,7 @@ const (
 	ReplaceText = "replace_text"
 	CreateFile  = "create_file"
 	SearchFiles = "search_files"
-	RunCommand  = "run_command"
+	RunCommand  = "bash"
 	ReadSkill   = "read_skill"
 )
 
@@ -55,7 +55,7 @@ var aliases = map[string]string{
 	"read": ReadFile, "readFile": ReadFile, "search": SearchFiles, "grep": SearchFiles,
 	"replace": ReplaceText, "edit": ReplaceText, "write": CreateFile, "write_file": CreateFile,
 	"new_file": CreateFile, "create": CreateFile, "run": RunCommand, "command": RunCommand,
-	"bash": RunCommand, "shell": RunCommand, "exec_command": RunCommand,
+	"run_command": RunCommand, "shell": RunCommand, "exec_command": RunCommand,
 }
 
 // Normalize maps the names models borrow from other agents to Hackl's.
@@ -154,7 +154,12 @@ func DecodeReadFile(a map[string]any) (ReadFileRequest, error) {
 	if !ok || path == "" {
 		return ReadFileRequest{}, fmt.Errorf("read_file needs a path")
 	}
-	return ReadFileRequest{Path: path, Start: positive(first(a, "start_line", "start", "line")), End: positive(first(a, "end_line", "end"))}, nil
+	start := positive(first(a, "offset", "start_line", "start", "line"))
+	end := positive(first(a, "end_line", "end"))
+	if limit := positive(a["limit"]); limit > 0 {
+		end = max(start, 1) + limit - 1
+	}
+	return ReadFileRequest{Path: path, Start: start, End: end}, nil
 }
 
 // DecodeReplaceText decodes one hunk or an "edits" list.
@@ -216,9 +221,17 @@ func DecodeSearchFiles(a map[string]any) (SearchFilesRequest, error) {
 	return SearchFilesRequest{Query: q, Glob: g, MaxResults: bounded(a["max_results"], 50)}, nil
 }
 
+// timeoutMS reads timeout in seconds, as most agents name it, or timeout_ms.
+func timeoutMS(a map[string]any) int {
+	if s := positive(a["timeout"]); s > 0 {
+		return min(s*1000, 600000)
+	}
+	return bounded(a["timeout_ms"], 600000)
+}
+
 var shellish = regexp.MustCompile("[\"'`$\\\\|&;<>(){}*?~#]")
 
-// DecodeRunCommand decodes run_command. Models often write "git commit -m"
+// DecodeRunCommand decodes the shell tool's call. Models often write "git commit -m"
 // into cmd: plain words run as the argv they mean, and anything shell-like
 // stays whole for the policy to judge.
 func DecodeRunCommand(a map[string]any) (RunCommandRequest, error) {
@@ -231,11 +244,11 @@ func DecodeRunCommand(a map[string]any) (RunCommandRequest, error) {
 				return RunCommandRequest{}, err
 			}
 			if len(words) >= 3 && (words[0] == "bash" || words[0] == "sh" || words[0] == "/bin/sh" || words[0] == "/bin/bash") && (words[1] == "-c" || words[1] == "-lc") {
-				return RunCommandRequest{Cmd: words[2], TimeoutMS: bounded(a["timeout_ms"], 600000)}, nil
+				return RunCommandRequest{Cmd: words[2], TimeoutMS: timeoutMS(a)}, nil
 			}
-			return RunCommandRequest{Cmd: words[0], Args: words[1:], TimeoutMS: bounded(a["timeout_ms"], 600000)}, nil
+			return RunCommandRequest{Cmd: words[0], Args: words[1:], TimeoutMS: timeoutMS(a)}, nil
 		}
-		return RunCommandRequest{}, fmt.Errorf("run_command needs cmd")
+		return RunCommandRequest{}, fmt.Errorf("bash needs a command")
 	}
 	var args []string
 	switch v := a["args"].(type) {
@@ -251,7 +264,7 @@ func DecodeRunCommand(a map[string]any) (RunCommandRequest, error) {
 		return RunCommandRequest{}, fmt.Errorf("args must be a list of strings")
 	}
 	words := strings.Fields(cmd)
-	req := RunCommandRequest{Cmd: cmd, Args: args, TimeoutMS: bounded(a["timeout_ms"], 600000)}
+	req := RunCommandRequest{Cmd: cmd, Args: args, TimeoutMS: timeoutMS(a)}
 	if len(words) > 1 && !shellish.MatchString(cmd) {
 		req.Cmd, req.Args = words[0], append(words[1:], args...)
 	}

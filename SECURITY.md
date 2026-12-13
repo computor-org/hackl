@@ -18,7 +18,8 @@ Fixes land in the latest release, and older releases are not patched.
 - **Yolo mode runs any command with no approval.** It is off by default and
   requires `--allow-yolo` on the server or the explicit Yolo mode in the GUI.
   Every yolo command is written to the server's audit output. Use it only in a
-  disposable workspace, and prefer agent mode, where each command is approval-gated.
+  disposable workspace, and prefer agent mode, where commands run in the sandbox
+  and git commands that change history ask first.
 - **API keys stay server-side.** A configured `apiKey` (e.g. OpenRouter) is sent
   only to the model endpoint, never to a browser client, and is stripped from
   the environment handed to MCP child processes. Keep keys in `HACKL_API_KEY` or

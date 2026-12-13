@@ -91,10 +91,10 @@ func readPDF(ctx context.Context, file, shown string, start, end, maxChars int) 
 	}
 	text := strings.TrimSpace(strings.ReplaceAll(out.String(), "\f", "\n[page break]\n"))
 	if len(text) > maxChars {
-		text = fmt.Sprintf("%s\n[cut at %d characters; read fewer pages with start_line/end_line as page numbers]", text[:maxChars], maxChars)
+		text = fmt.Sprintf("%s\n[cut at %d characters; read fewer pages with offset and limit as page numbers]", text[:maxChars], maxChars)
 	}
 	if text == "" {
 		text = "[no text layer: a scanned PDF]"
 	}
-	return Result{OK: true, Content: fmt.Sprintf("PDF %s, text of pages %d to %d at most (start_line/end_line select pages):\n%s", shown, first, last, text)}
+	return Result{OK: true, Content: fmt.Sprintf("PDF %s, text of pages %d to %d at most (offset and limit select pages):\n%s", shown, first, last, text)}
 }

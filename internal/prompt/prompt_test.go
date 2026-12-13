@@ -6,8 +6,10 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/computor-org/hackl/internal/chat"
+	"github.com/computor-org/hackl/internal/sandbox"
 )
 
 func TestTargetsAndAnnotationInstructionsGoIntoTheUserMessage(t *testing.T) {
@@ -118,5 +120,16 @@ func TestInstructionsLeadTheSystemMessageAndTheLanguageRuleEndsIt(t *testing.T) 
 	}
 	if strings.Contains(user, "Deutsche Texte") || !strings.HasSuffix(user, "Which colors?") {
 		t.Errorf("user: %q", user)
+	}
+}
+
+func TestTheEnvironmentSaysWhichCommandsAsk(t *testing.T) {
+	sandboxed := Environment(Agent, "/w", sandbox.Config{Mode: sandbox.Wrapper, Wrapper: []string{"env"}}, time.Now())
+	open := Environment(Agent, "/w", sandbox.Config{Mode: sandbox.Off}, time.Now())
+	if !strings.Contains(sandboxed, "commands run without asking") || !strings.Contains(open, "others wait for the user's approval") {
+		t.Error(sandboxed, open)
+	}
+	if strings.Contains(Environment(Yolo, "/w", sandbox.Config{Mode: sandbox.Off}, time.Now()), "approval") {
+		t.Error("Yolo has no approvals")
 	}
 }

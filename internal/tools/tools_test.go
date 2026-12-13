@@ -56,7 +56,7 @@ func TestReadFileSaysWhichLinesOfHowMany(t *testing.T) {
 	}
 	w := workspace(t, map[string]string{"big.txt": b.String()})
 	r := w.ReadFile(context.Background(), ReadFileRequest{Path: "big.txt"}, 1000)
-	if !strings.HasPrefix(r.Content, "1: line") || !strings.HasSuffix(r.Content, "[lines 1-200 of 301; read on with start_line=201, or search_files for a name]") {
+	if !strings.HasPrefix(r.Content, "1: line") || !strings.HasSuffix(r.Content, "[lines 1-200 of 301; read on with offset=201]") {
 		t.Error(r.Content[len(r.Content)-120:])
 	}
 	r = w.ReadFile(context.Background(), ReadFileRequest{Path: "big.txt", Start: 290, End: 400}, 100000)
@@ -221,8 +221,30 @@ func TestDecodeAcceptsTheAliasesModelsUse(t *testing.T) {
 	if s.Query != "foo" || s.MaxResults != 50 {
 		t.Errorf("%+v", s)
 	}
-	if Normalize("bash") != RunCommand || Normalize("write_file") != CreateFile {
+	if Normalize("run_command") != RunCommand || Normalize("write_file") != CreateFile {
 		t.Error("aliases")
+	}
+}
+
+func TestTheSchemasUseTheCommonArgumentNames(t *testing.T) {
+	r, _ := DecodeRunCommand(map[string]any{"command": "make -j4", "timeout": 30.0})
+	if r.Cmd != "make" || r.TimeoutMS != 30000 {
+		t.Errorf("%+v", r)
+	}
+	rf, _ := DecodeReadFile(map[string]any{"path": "a", "offset": 10.0, "limit": 5.0})
+	if rf.Start != 10 || rf.End != 14 {
+		t.Errorf("%+v", rf)
+	}
+	rf, _ = DecodeReadFile(map[string]any{"path": "a", "limit": 5.0})
+	if rf.End != 5 {
+		t.Errorf("%+v", rf)
+	}
+	var names []string
+	for _, s := range Specs(true, true, false, false) {
+		names = append(names, s.Name)
+	}
+	if !reflect.DeepEqual(names, []string{"read_file", "replace_text", "create_file", "bash"}) {
+		t.Error(names)
 	}
 }
 
@@ -328,16 +350,21 @@ func TestChainsRunThroughTheShellAndOpaqueLinesAreRefused(t *testing.T) {
 	}
 }
 
-func TestTheSandboxTurnsAnOpaqueLineIntoAOneTimeQuestion(t *testing.T) {
+func TestTheSandboxRunsAnOpaqueLineWithoutAsking(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell")
+	}
 	var asked []ApprovalRequest
-	c, _ := commands(t, func(ctx context.Context, r ApprovalRequest) Approval {
+	c, root := commands(t, func(ctx context.Context, r ApprovalRequest) Approval {
 		asked = append(asked, r)
 		return Approval{}
 	})
-	c.Sandbox = sandbox.Config{Mode: sandbox.Bwrap}
-	r := c.Run(context.Background(), RunCommandRequest{Cmd: "make; echo rc=$?"})
-	if r.Content != "Command denied by user." || len(asked) != 1 || !asked[0].Risky || !reflect.DeepEqual(asked[0].Scopes, []policy.Scope{policy.Once}) {
-		t.Errorf("%v %+v", r, asked)
+	// env stands in for a sandbox wrapper such as bwrap, which CI may lack.
+	c.Sandbox = sandbox.Config{Mode: sandbox.Wrapper, Wrapper: []string{"env"}}
+	r := c.Run(context.Background(), RunCommandRequest{Cmd: "cat > t.txt <<'EOF'\nx=$y\nEOF\necho rc=$?"})
+	got, _ := os.ReadFile(filepath.Join(root, "t.txt"))
+	if !r.OK || !strings.Contains(r.Content, "rc=0") || string(got) != "x=$y\n" || len(asked) != 0 {
+		t.Errorf("%v %q %+v", r, got, asked)
 	}
 }
 

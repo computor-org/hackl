@@ -105,7 +105,7 @@ func LineRange(lines []string, start, end, maxChars int) string {
 		last = n
 	}
 	if last < len(lines) {
-		out = append(out, fmt.Sprintf("[lines %d-%d of %d; read on with start_line=%d, or search_files for a name]", start, last, len(lines), last+1))
+		out = append(out, fmt.Sprintf("[lines %d-%d of %d; read on with offset=%d]", start, last, len(lines), last+1))
 	}
 	return strings.Join(out, "\n")
 }

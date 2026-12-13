@@ -117,7 +117,7 @@ It does not include open-file bodies by default. If the model needs code, it
 must request:
 
 ```text
-HACKL_TOOL {"name":"read_file","path":"src/file.ts","start_line":1,"end_line":120}
+HACKL_TOOL {"name":"read_file","path":"src/file.ts","offset":1,"limit":120}
 ```
 
 Hackl has six capability levels:
@@ -135,9 +135,10 @@ workspace and temp writable at their real paths, same uid, optional
 `--unshare-net`) and in a Seatbelt profile on macOS (writes denied outside the
 workspace and temp, optional network denial except localhost). `wrapper`
 prefixes a configured argv instead. `commandPolicy.ts` decides per command:
-read-only commands and, inside the sandbox, build and test commands are
-allowed, risky ones ask with a warning, a chain of plain commands is judged
-command by command, everything else asks. Approvals cover a command prefix once, for the
+inside the sandbox every command line runs except git commands that change
+history, which ask. Without a sandbox read-only commands run, risky ones ask
+with a warning, a chain of plain commands is judged command by command, and
+everything else asks. Approvals cover a command prefix once, for the
 process lifetime, or permanently in `commands.allow` of the user config
 (`commandApprovals.ts`). Sandbox settings, `privatePaths` and `commands.allow`
 come from user settings only. `privacy.ts` refuses a turn when the backend is

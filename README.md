@@ -114,17 +114,22 @@ run.
 
 ### Command approvals
 
-In Agent mode read-only commands (`ls`, `rg`, `git status`, `git diff`, ...) run
-without asking, and so do build and test commands (`make`, `cargo test`,
-`pytest`, `npm test`, ...) while the sandbox is active. Other commands ask, and
-the answer can cover the command prefix (`git push`, `python`) once, for the
-session, or always. "Always" adds the prefix to `commands.allow` in the user
-config. Risky commands (`rm`, `sudo`, `curl`, `git reset --hard`, package
-installs, paths outside the workspace) ask with a warning. Plain commands may
-be chained with `&&`, `||`, `;`, `|` and redirections, such as
-`cd build && make -j4`: each command in the line is judged on its own and the
-strictest result applies. Command substitution, variables, here-documents and
-background jobs need Yolo mode.
+In Agent mode with the sandbox active, every command runs without asking,
+including here-documents, variables and command substitution. The sandbox keeps
+writes in the workspace and temp folders and can block the network, and
+`/undo` restores the files a turn changed. Git commands other than read-only
+ones (`git status`, `git diff`, `git log`, ...) still ask, because undo does not
+restore history.
+
+Without a sandbox, read-only commands (`ls`, `rg`, `git status`, ...) run
+without asking and other commands ask. The answer can cover the command prefix
+(`git push`, `python`) once, for the session, or always. "Always" adds the
+prefix to `commands.allow` in the user config. Risky commands (`rm`, `sudo`,
+`curl`, `git reset --hard`, package installs, paths outside the workspace) ask
+with a warning. Plain commands may be chained with `&&`, `||`, `;`, `|` and
+redirections, such as `cd build && make -j4`: each command in the line is
+judged on its own and the strictest result applies. Command substitution,
+variables, here-documents and background jobs need the sandbox or Yolo mode.
 
 ### Undo
 

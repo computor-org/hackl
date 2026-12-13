@@ -34,6 +34,13 @@ func Environment(mode Mode, root string, sb sandbox.Config, now time.Time) strin
 	if mode == Agent || mode == Yolo {
 		lines = append(lines, "- commands: "+sandboxSummary(sb))
 	}
+	if mode == Agent {
+		if sandbox.Resolve(sb, sandbox.Local()) == sandbox.Off {
+			lines = append(lines, "- approval: read-only commands run directly, others wait for the user's approval")
+		} else {
+			lines = append(lines, "- approval: commands run without asking, git commands that change history wait for the user's approval")
+		}
+	}
 	return strings.Join(lines, "\n")
 }
 
