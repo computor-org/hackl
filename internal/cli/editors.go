@@ -128,6 +128,11 @@ func editorMethods(ctx context.Context, method string, params json.RawMessage, n
 		return engine.ProbeAll(ctx, candidates, p.APIKey), true, nil
 	case "_hackl/servers/models":
 		return engine.ListModels(ctx, p.Endpoint, p.APIKey), true, nil
+	case "_hackl/endpoint":
+		// The editor gates prompts to a non-local endpoint on the user's trust
+		// and keys that trust by this form.
+		endpoint := chat.NormalizeEndpoint(p.Endpoint)
+		return map[string]any{"endpoint": endpoint, "nonLocal": engine.NonLocal(endpoint)}, true, nil
 	}
 	return nil, false, nil
 }

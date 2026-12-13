@@ -20,11 +20,9 @@ import {
   newHacklSessionId,
   normalizeApproval,
   normalizeBackendChoice,
-  normalizeOpenAIEndpoint,
   persistHacklSession,
   pickAvailableModel,
   pruneSessionsOnDisk,
-  requiresNonLocalEndpointApproval,
   shortModelLabel,
 } from "./shared";
 import { HacklAgent, type AgentEvent } from "./hackl";
@@ -428,7 +426,7 @@ async function configurePrimaryConnection(view: ChatViewProvider): Promise<void>
   });
   if (enteredEndpoint === undefined) return;
 
-  const endpoint = enteredEndpoint.trim() ? normalizeOpenAIEndpoint(enteredEndpoint) : "";
+  const { endpoint } = await endpointInfo(enteredEndpoint);
   const probe = await tryProbe(endpoint, Boolean(endpoint));
   const models = probe?.ok ? await listModels(probe.endpoint, Boolean(endpoint)) : [];
   let model = cfg.model;
@@ -694,25 +692,37 @@ function defaultUriForAnnotations(targets: HacklTarget[]): string | undefined {
   return undefined;
 }
 
+// The binary's form of the endpoint and whether prompts to it leave this
+// machine. Without its answer the endpoint counts as remote and needs trust.
+async function endpointInfo(endpoint: string): Promise<{ endpoint: string; nonLocal: boolean }> {
+  const trimmed = endpoint.trim();
+  if (!trimmed) return { endpoint: "", nonLocal: false };
+  const info = await agent?.call<{ endpoint: string; nonLocal: boolean }>("_hackl/endpoint", { endpoint: trimmed }).catch(() => undefined);
+  return info ?? { endpoint: trimmed, nonLocal: true };
+}
+
+// A configured non-local endpoint the user has not trusted, or undefined.
+async function untrustedEndpoint(endpoint: string, endpointConfigured: boolean): Promise<string | undefined> {
+  if (!endpointConfigured) return undefined;
+  const info = await endpointInfo(endpoint);
+  return info.nonLocal && !isEndpointTrusted(extensionContext?.globalState, info.endpoint) ? info.endpoint : undefined;
+}
+
 async function requireEndpointApproval(
   endpoint: string,
   endpointConfigured: boolean,
   requestApproval?: ApprovalRequester,
 ): Promise<ChatAnswer | undefined> {
-  if (!endpointConfigured || !requiresNonLocalEndpointApproval(endpoint)) {
-    return undefined;
-  }
-  if (isEndpointTrusted(extensionContext?.globalState, endpoint)) {
-    return undefined;
-  }
+  const untrusted = await untrustedEndpoint(endpoint, endpointConfigured);
+  if (!untrusted) return undefined;
   const { approved } = normalizeApproval(await requestApproval?.({
     title: "Trust non-local endpoint?",
-    detail: `Hackl is configured to send prompts and selected context to ${endpoint.trim()}. Trust this exact endpoint for future requests?`,
+    detail: `Hackl is configured to send prompts and selected context to ${untrusted}. Trust this exact endpoint for future requests?`,
     approveLabel: "Trust endpoint",
     denyLabel: "Cancel",
   }));
   if (approved) {
-    await trustEndpoint(extensionContext?.globalState, endpoint);
+    await trustEndpoint(extensionContext?.globalState, untrusted);
   }
   return approved
     ? undefined
@@ -735,9 +745,7 @@ async function currentChatState(): Promise<ChatState> {
     enableThinking: cfg.enableThinking,
     backends,
   };
-  if (cfg.endpointConfigured
-    && requiresNonLocalEndpointApproval(cfg.endpoint)
-    && !isEndpointTrusted(extensionContext?.globalState, cfg.endpoint)) {
+  if (await untrustedEndpoint(cfg.endpoint, cfg.endpointConfigured)) {
     return { ...base, connected: false, endpoint: cfg.endpoint, endpointApprovalRequired: true };
   }
   if (choice.kind === "codex" && backends.codex.available && !backends.codex.needsLogin) {

@@ -8,22 +8,6 @@ function multiLineSetting(value: unknown): "auto" | "always" | "off" {
   return value === "always" || value === "off" ? value : "auto";
 }
 
-const DEFAULTS = {
-  maxToolFileChars: 12000,
-  enableThinking: true,
-  debug: false,
-  persistSessions: true,
-  codexEnabled: true,
-  codexCommand: "codex",
-  codexModel: "",
-  autocompleteEnabled: true,
-  autocompleteMaxTokens: 128,
-  autocompleteDebounceMs: 120,
-  autocompleteMaxPredictMs: 1000,
-  autocompleteContextFiles: 3,
-  autocompleteDisabledLanguages: ["plaintext", "markdown", "scminput"],
-};
-
 interface Inspect<T> {
   globalValue?: T;
   workspaceValue?: T;
@@ -47,29 +31,31 @@ export function hasUserConfigured<T>(inspection: Inspect<T> | undefined): boolea
 
 export function readHacklConfig(): HacklConfig {
   const c = vscode.workspace.getConfiguration("hackl");
+  // package.json declares every default.
+  const get = <T>(key: string): T => c.get<T>(key) as T;
   return {
     endpoint: (c.get<string>("endpoint", "") || "").trim(),
     endpointConfigured: hasUserConfigured(c.inspect<string>("endpoint")),
     model: (c.get<string>("model", "") || "").trim(),
-    maxToolFileChars: c.get<number>("maxToolFileChars", DEFAULTS.maxToolFileChars),
-    enableThinking: c.get<boolean>("enableThinking", DEFAULTS.enableThinking),
-    debug: c.get<boolean>("debug", DEFAULTS.debug),
-    persistSessions: c.get<boolean>("persistSessions", DEFAULTS.persistSessions),
-    codexEnabled: c.get<boolean>("codex.enabled", DEFAULTS.codexEnabled),
-    codexCommand: (c.get<string>("codex.command", DEFAULTS.codexCommand) || DEFAULTS.codexCommand).trim(),
-    codexModel: (c.get<string>("codex.model", DEFAULTS.codexModel) || "").trim(),
+    maxToolFileChars: get<number>("maxToolFileChars"),
+    enableThinking: get<boolean>("enableThinking"),
+    debug: get<boolean>("debug"),
+    persistSessions: get<boolean>("persistSessions"),
+    codexEnabled: get<boolean>("codex.enabled"),
+    codexCommand: (get<string>("codex.command") || "").trim(),
+    codexModel: (get<string>("codex.model") || "").trim(),
     autocomplete: {
-      enabled: c.get<boolean>("autocomplete.enabled", DEFAULTS.autocompleteEnabled),
+      enabled: get<boolean>("autocomplete.enabled"),
       endpoint: (c.get<string>("autocomplete.endpoint", "") || "").trim(),
       endpointConfigured: hasUserConfigured(c.inspect<string>("autocomplete.endpoint")),
       model: (c.get<string>("autocomplete.model", "") || "").trim(),
-      maxTokens: c.get<number>("autocomplete.maxTokens", DEFAULTS.autocompleteMaxTokens),
-      debounceMs: c.get<number>("autocomplete.debounceMs", DEFAULTS.autocompleteDebounceMs),
+      maxTokens: get<number>("autocomplete.maxTokens"),
+      debounceMs: get<number>("autocomplete.debounceMs"),
       // Earlier versions took a boolean here.
       multiLine: multiLineSetting(c.get<unknown>("autocomplete.multiLine", "auto")),
-      maxPredictMs: c.get<number>("autocomplete.maxPredictMs", DEFAULTS.autocompleteMaxPredictMs),
-      contextFiles: Math.max(0, Math.min(10, c.get<number>("autocomplete.contextFiles", DEFAULTS.autocompleteContextFiles))),
-      disabledLanguages: stringList(c.get<unknown>("autocomplete.disabledLanguages", DEFAULTS.autocompleteDisabledLanguages)),
+      maxPredictMs: get<number>("autocomplete.maxPredictMs"),
+      contextFiles: Math.max(0, Math.min(10, get<number>("autocomplete.contextFiles"))),
+      disabledLanguages: stringList(get<unknown>("autocomplete.disabledLanguages")),
     },
   };
 }

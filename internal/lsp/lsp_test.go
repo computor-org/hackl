@@ -210,3 +210,28 @@ func TestCancelledRequestsDoNotAbortTheServerStart(t *testing.T) {
 		t.Errorf("%q", statuses)
 	}
 }
+
+func TestTheReadyStatusShowsTheShortModelLabel(t *testing.T) {
+	f := &infill{}
+	srv := f.server(t, "return n\n")
+	var mu sync.Mutex
+	var texts []string
+	c := clientFor(t, func(ctx context.Context, e, m string, _ func(string)) (string, string, string, error) {
+		return srv.URL + "/v1", "unsloth/qwen3.8:27b@128k", "", nil
+	}, func(method string, p json.RawMessage) {
+		var s struct{ State, Text string }
+		json.Unmarshal(p, &s)
+		if method == "hackl/status" && s.State == "ready" {
+			mu.Lock()
+			texts = append(texts, s.Text)
+			mu.Unlock()
+		}
+	})
+	c.Notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": "file:///w/f.py", "languageId": "python", "version": 1, "text": "def f(n):\n    \n"}})
+	complete(t, c, "file:///w/f.py", 1, 4)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(texts) == 0 || texts[0] != "qwen3.8:27b" {
+		t.Errorf("%q", texts)
+	}
+}

@@ -688,17 +688,12 @@
     clearThread();
     for (const entry of entries) {
       if (entry.role === "user") appendUser(entry.content);
-      if (entry.role === "assistant") appendAssistant(entry.content);
+      if (entry.role === "assistant") appendAssistantEntry(entry.content || "", "");
     }
   }
 
   function appendUser(text) {
     return append("entry user", "You", text, false);
-  }
-
-  function appendAssistant(text) {
-    const split = splitReasoning(text || "");
-    appendAssistantEntry(split.answer, split.reasoning);
   }
 
   function appendError(text) {
@@ -865,29 +860,6 @@
 
   function hideAnnotationBlocks(text) {
     return (text || "").replace(ANNOTATION_FENCE_RE, "").trim();
-  }
-
-  function splitReasoning(text) {
-    let answer = "";
-    const reasoning = [];
-    let position = 0;
-    while (position < text.length) {
-      const start = text.indexOf("<think>", position);
-      if (start < 0) {
-        answer += text.slice(position);
-        break;
-      }
-      answer += text.slice(position, start);
-      const bodyStart = start + "<think>".length;
-      const end = text.indexOf("</think>", bodyStart);
-      if (end < 0) {
-        reasoning.push(text.slice(bodyStart));
-        break;
-      }
-      reasoning.push(text.slice(bodyStart, end));
-      position = end + "</think>".length;
-    }
-    return { answer: answer.trimStart(), reasoning: reasoning.join("\\n\\n").trim() };
   }
 
   function showStatus(text) {

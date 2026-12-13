@@ -220,24 +220,26 @@ export class HacklAgent implements vscode.Disposable {
     if (event.type === "token_budget") turn.request.onEvent({ type: "token_budget", inputTokens: event.inputTokens, maxContextTokens: event.maxContextTokens });
   }
 
+  // The binary sends the request itself in _meta.hackl; the options are the
+  // ACP form of the same choices.
   private async permission(params: any): Promise<unknown> {
     const turn = this.turns.get(params?.sessionId);
-    const options: Array<{ optionId: string; name: string; kind: string }> = params?.options ?? [];
+    const options: Array<{ optionId: string; kind: string }> = params?.options ?? [];
     if (!turn) return { outcome: { outcome: "cancelled" } };
-    const [title, ...detail] = String(params?.toolCall?.title ?? "Allow?").split("\n");
-    const scoped = options.find((o) => o.optionId === "session");
-    const prefix = scoped ? /"(.*)"/.exec(scoped.name)?.[1] : undefined;
+    const request: Partial<ApprovalPrompt> = params?._meta?.hackl ?? {};
+    const reject = options.find((o) => o.kind.startsWith("reject"))?.optionId ?? "reject";
     const answer = normalize(await turn.request.requestApproval({
-      title,
-      detail: detail.join("\n"),
-      approveLabel: options.find((o) => o.optionId === "once")?.name ?? "Allow",
-      denyLabel: options.find((o) => o.kind.startsWith("reject"))?.name ?? "Deny",
-      prefix,
-      risky: /risky|without the sandbox/i.test(title),
-      scopes: prefix ? ["once", "session", "always"] : undefined,
+      title: request.title || String(params?.toolCall?.title ?? "Allow?"),
+      detail: request.detail ?? "",
+      approveLabel: request.approveLabel || "Allow",
+      denyLabel: request.denyLabel || "Deny",
+      prefix: request.prefix || undefined,
+      risky: request.risky === true,
+      scopes: request.prefix ? request.scopes : undefined,
     }));
-    if (!answer.approved) return { outcome: { outcome: "selected", optionId: options.find((o) => o.kind.startsWith("reject"))?.optionId ?? "reject" } };
-    return { outcome: { outcome: "selected", optionId: answer.scope === "once" || !prefix ? "once" : answer.scope } };
+    if (!answer.approved) return { outcome: { outcome: "selected", optionId: reject } };
+    const scoped = request.prefix && answer.scope !== "once" && options.some((o) => o.optionId === answer.scope);
+    return { outcome: { outcome: "selected", optionId: scoped ? answer.scope : "once" } };
   }
 }
 
