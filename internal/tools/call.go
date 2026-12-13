@@ -80,9 +80,8 @@ type ReplaceTextRequest struct {
 }
 
 type CreateFileRequest struct {
-	Path      string
-	Content   string
-	Overwrite bool
+	Path    string
+	Content string
 }
 
 type SearchFilesRequest struct {
@@ -204,8 +203,7 @@ func DecodeCreateFile(a map[string]any) (CreateFileRequest, error) {
 	if !ok {
 		return CreateFileRequest{}, fmt.Errorf("create_file needs content")
 	}
-	overwrite, _ := a["overwrite"].(bool)
-	return CreateFileRequest{Path: path, Content: content, Overwrite: overwrite}, nil
+	return CreateFileRequest{Path: path, Content: content}, nil
 }
 
 // DecodeSearchFiles decodes search_files; a glob alone lists files.

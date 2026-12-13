@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/computor-org/hackl/internal/config"
@@ -29,6 +30,11 @@ type Workspace struct {
 	// FS, when set, reads and writes text through the editor, so the agent
 	// sees unsaved changes and the editor reports errors after an edit.
 	FS FileSystem
+
+	mu sync.Mutex
+	// written holds the files create_file wrote in this session. The model
+	// knows their whole text, so it may rewrite them at any length.
+	written map[string]bool
 }
 
 // FileSystem is an editor's view of text files (ACP's fs/* methods).
@@ -62,9 +68,19 @@ func NewWorkspace(root string) *Workspace {
 	return &Workspace{Root: abs, Scratch: tempFolders()}
 }
 
-// FileExistsMessage tells the model how to replace an existing file.
-func FileExistsMessage(path string) string {
-	return fmt.Sprintf(`File already exists: %s. To replace a small file whole, call create_file with "overwrite":true.`, path)
+func (w *Workspace) wrote(path string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.written[path]
+}
+
+func (w *Workspace) markWritten(path string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.written == nil {
+		w.written = map[string]bool{}
+	}
+	w.written[path] = true
 }
 
 // resolve returns the real path and whether it exists; ok is false when the
@@ -297,7 +313,9 @@ func writeKeepingMode(path, content string) error {
 	return os.WriteFile(path, []byte(content), mode)
 }
 
-// CreateFile writes a new file, parents included, or rewrites a small one.
+// CreateFile writes a new file, parents included, or rewrites a small one
+// or one it wrote itself. A refusal costs the model a second copy of the
+// content, so an existing file needs no extra flag.
 func (w *Workspace) CreateFile(ctx context.Context, r CreateFileRequest) Result {
 	path, exists, ok := w.resolve(r.Path)
 	if !ok {
@@ -307,20 +325,18 @@ func (w *Workspace) CreateFile(ctx context.Context, r CreateFileRequest) Result 
 		return Fail("File is too large for Hackl tools (%d bytes, max %d).", len(r.Content), maxToolFileBytes)
 	}
 	if exists {
-		if !r.Overwrite {
-			return Fail("%s", FileExistsMessage(r.Path))
-		}
 		old, res := w.text(ctx, path)
 		if !res.OK {
 			return res
 		}
-		if refusal := edit.OverwriteRefusal(r.Path, old, r.Content); refusal != "" {
+		if refusal := edit.OverwriteRefusal(r.Path, old, r.Content, w.wrote(path)); refusal != "" {
 			return Fail("%s", refusal)
 		}
 		report, err := w.write(ctx, path, r.Content)
 		if err != nil {
 			return Fail("%s", err)
 		}
+		w.markWritten(path)
 		return Result{OK: true, Content: fmt.Sprintf("Rewrote %s.", r.Path) + report}
 	}
 	if w.FS != nil {
@@ -328,6 +344,7 @@ func (w *Workspace) CreateFile(ctx context.Context, r CreateFileRequest) Result 
 		if err != nil {
 			return Fail("%s", err)
 		}
+		w.markWritten(path)
 		return Result{OK: true, Content: fmt.Sprintf("Created %s.", r.Path) + report}
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -337,7 +354,8 @@ func (w *Workspace) CreateFile(ctx context.Context, r CreateFileRequest) Result 
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		if errors.Is(err, fs.ErrExist) {
-			return Fail("%s", FileExistsMessage(r.Path))
+			// It appeared after the check: take the path for an existing file.
+			return w.CreateFile(ctx, r)
 		}
 		return Fail("%s", err)
 	}
@@ -348,6 +366,7 @@ func (w *Workspace) CreateFile(ctx context.Context, r CreateFileRequest) Result 
 	if err != nil {
 		return Fail("%s", err)
 	}
+	w.markWritten(path)
 	return Result{OK: true, Content: fmt.Sprintf("Created %s.", r.Path)}
 }
 

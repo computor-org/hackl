@@ -98,12 +98,12 @@ func (l *Loop) Turn(ctx context.Context, msgs []chat.Message) (Answer, error) {
 		if err != nil {
 			return Answer{}, err
 		}
-		if step.cut {
+		if step.cut != nil {
 			if cuts++; cuts > maxInvalid {
 				break
 			}
 			msgs = append(msgs, chat.Message{Role: chat.Assistant, Content: step.content, Reasoning: step.reasoning},
-				chat.Message{Role: chat.User, Content: fmt.Sprintf("HACKL_TOOL_RESULT cut error\n\nYour tool call grew past %d characters and was cut. Write a large file in parts: create it with the first part, then add the rest with replace_text.", maxCallArguments)})
+				chat.Message{Role: chat.User, Content: cutMessage(step.cut)})
 			continue
 		}
 		if step.repeated {
@@ -328,8 +328,8 @@ type step struct {
 	nativeCalls        []chat.ToolCall
 	calls              []tools.Call
 	repeated           bool
-	// cut is set when a tool call outgrew maxCallArguments.
-	cut bool
+	// cut is set when a tool call outgrew its argument limit.
+	cut *chat.CallTooLong
 }
 
 // answer is the step's text as the turn's final answer.
@@ -423,7 +423,11 @@ func (l *Loop) request(ctx context.Context, msgs []chat.Message, emit func(Event
 	}
 	emit(Event{Type: EvUsage, PromptTokens: c.Usage.PromptTokens, CompletionTokens: c.Usage.CompletionTokens, CachedTokens: c.Usage.CachedTokens})
 	if errors.Is(err, chat.ErrCallTooLong) {
-		return step{content: c.Content, reasoning: c.Reasoning, cut: true}, nil
+		var cut *chat.CallTooLong
+		if !errors.As(err, &cut) {
+			cut = &chat.CallTooLong{Name: "tool", Limit: maxCallArguments}
+		}
+		return step{content: c.Content, reasoning: c.Reasoning, cut: cut}, nil
 	}
 	if errors.Is(err, errEarlyStop) {
 		s.reasoning = c.Reasoning
@@ -495,6 +499,16 @@ var toolRefusal = regexp.MustCompile(`(?i)tool|function|jinja|template`)
 func toolsRefused(err error) bool {
 	m := err.Error()
 	return strings.Contains(m, "HTTP 4") && toolRefusal.MatchString(m) || strings.Contains(m, "HTTP 500") && toolRefusal.MatchString(m)
+}
+
+// cutMessage tells the model which call was cut, and for a file write how
+// to stay under the limit.
+func cutMessage(c *chat.CallTooLong) string {
+	msg := fmt.Sprintf("HACKL_TOOL_RESULT cut error\n\nYour %s call grew past %d characters and was cut.", c.Name, c.Limit)
+	if c.Limit >= maxCallArguments {
+		return msg + " Write a large file in parts: create it with the first part, then add the rest with replace_text."
+	}
+	return msg + " It repeated its arguments. Call it again with each argument once."
 }
 
 // RepetitionCut returns where to cut a looping answer, or -1. A model stuck
