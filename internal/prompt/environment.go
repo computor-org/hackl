@@ -32,7 +32,7 @@ func Environment(mode Mode, root string, sb sandbox.Config, now time.Time) strin
 		"- workspace: " + root,
 	}
 	if mode == Agent || mode == Yolo {
-		lines = append(lines, "- commands: "+sandboxSummary(sb))
+		lines = append(lines, "- commands: start in the workspace, "+sandboxSummary(sb))
 	}
 	if mode == Agent {
 		if sandbox.Resolve(sb, sandbox.Local()) == sandbox.Off {
