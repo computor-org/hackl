@@ -1,4 +1,3 @@
-import { displayHistory, historyMessages } from "./shared";
 import type { ApprovalAnswer, ApprovalScope, ConversationMessage, PromptMode } from "./shared";
 import type { BasketSnapshot, HacklTarget } from "./basket";
 import type { HacklAnnotation } from "./annotations";
@@ -114,7 +113,6 @@ export type ApprovalRequester = (request: Omit<ApprovalRequest, "type" | "id">) 
 
 export interface PromptHandlerArgs {
   prompt: string;
-  history: ConversationMessage[];
   mode: PromptMode;
   progress: (event: PromptProgress) => void;
   requestApproval: ApprovalRequester;
@@ -126,6 +124,13 @@ export interface PromptHandlerArgs {
 export type PromptHandler = (args: PromptHandlerArgs) => Promise<ChatAnswer | string>;
 export type ReviewTargetResolver = () => Promise<HacklTarget[] | { error: string }>;
 
+// The conversation lives in the binary's session for the workspace folder.
+export interface Conversation {
+  history(root: string): Promise<ConversationMessage[]>;
+  clear(root: string): Promise<void>;
+  undo(root: string): Promise<{ ok: boolean; message: string }>;
+}
+
 export interface BasketBridge {
   snapshot(): BasketSnapshot;
   onDidChange(listener: (snapshot: BasketSnapshot) => void): { dispose(): void };
@@ -135,7 +140,6 @@ export interface BasketBridge {
 }
 
 export class ChatSession {
-  private readonly history: ConversationMessage[] = [];
   private currentController: AbortController | undefined;
   private basketSubscription: { dispose(): void } | undefined;
 
@@ -144,7 +148,7 @@ export class ChatSession {
     private readonly basket?: BasketBridge,
     private readonly resolveReviewTargets?: ReviewTargetResolver,
     private readonly workspaceRoot?: () => string | undefined,
-    private readonly undoTurn?: (root: string) => Promise<{ ok: boolean; message: string }>,
+    private readonly conversation?: Conversation,
   ) {}
 
   dispose(): void {
@@ -169,17 +173,17 @@ export class ChatSession {
       await post({ type: "error", text: "Open a folder to undo agent changes." });
       return;
     }
-    if (!this.undoTurn) {
+    if (!this.conversation) {
       await post({ type: "error", text: "Undo is not available." });
       return;
     }
-    const result = await this.undoTurn(root);
+    const result = await this.conversation.undo(root);
     await post(result.ok ? { type: "answer", text: result.message } : { type: "error", text: result.message });
   }
 
   async handle(message: ChatIncomingMessage, post: ChatPost): Promise<void> {
     if (message.type === "ready") {
-      await post({ type: "history", entries: displayHistory(this.history) });
+      await post({ type: "history", entries: await this.loadHistory() });
       if (this.basket) {
         if (!this.basketSubscription) {
           this.basketSubscription = this.basket.onDidChange((snap) => {
@@ -193,7 +197,8 @@ export class ChatSession {
     }
     if (message.type === "clear") {
       this.currentController?.abort();
-      this.history.length = 0;
+      const root = this.workspaceRoot?.();
+      if (root) await this.conversation?.clear(root);
       await post({ type: "cleared" });
       return;
     }
@@ -248,14 +253,11 @@ export class ChatSession {
     const effectiveOptions = review ? { ...options, createAnnotations: true } : options;
 
     await post({ type: "status", text: "Preprocessing..." });
-    const previousHistory = [...this.history];
-    this.history.push({ role: "user", content: prompt });
     const controller = new AbortController();
     this.currentController = controller;
     try {
       const targets = await this.targetsForPrompt(review);
       if ("error" in targets) {
-        this.history.pop();
         await post({ type: "error", text: targets.error });
         return;
       }
@@ -271,7 +273,6 @@ export class ChatSession {
       const requestApproval = (request: Omit<ApprovalRequest, "type" | "id">) => this.requestApproval(request, post);
       const rawAnswer = await this.onPrompt({
         prompt,
-        history: previousHistory,
         mode: effectiveMode,
         progress,
         requestApproval,
@@ -279,20 +280,14 @@ export class ChatSession {
         targets,
         options: effectiveOptions,
       });
-      if (controller.signal.aborted) {
-        this.history.pop();
-        return;
-      }
+      if (controller.signal.aborted) return;
       const answer = normalizeAnswer(rawAnswer);
-      if (answer.prompt) this.history[this.history.length - 1] = { role: "user", content: answer.prompt };
-      this.history.push(...historyMessages(answer));
       const out: ChatOutgoingMessage = { type: "answer", text: answer.content, reasoning: answer.reasoning };
       if (answer.annotations && answer.annotations.length > 0) {
         (out as { annotations?: HacklAnnotation[] }).annotations = answer.annotations;
       }
       await post(out);
     } catch (error) {
-      this.history.pop();
       if (controller.signal.aborted || isAbortError(error)) {
         return;
       }
@@ -304,6 +299,12 @@ export class ChatSession {
       }
       this.rejectApprovals();
     }
+  }
+
+  private async loadHistory(): Promise<ConversationMessage[]> {
+    const root = this.workspaceRoot?.();
+    if (!root || !this.conversation) return [];
+    return this.conversation.history(root).catch(() => []);
   }
 
   private async targetsForPrompt(review: boolean): Promise<HacklTarget[] | { error: string }> {

@@ -147,8 +147,10 @@ its threads with `sandbox: read-only` and `approvalPolicy: never`, because
 Hackl runs the tools itself.
 
 Modes control capability only. `/review` asks for a `hackl-annotations` JSON
-block, parses it into VS Code comment threads, and persists the finished Hackl
-session under VS Code extension storage when configured.
+block. `prompt.ParseAnnotations` checks it against the targets, and VS Code
+shows the result as comment threads. ACP sessions keep the conversation and
+save it like CLI sessions (`internal/sessions`) unless `persistSessions` is
+off. `session/load` continues it after the editor restarts the binary.
 
 Current context target kinds are:
 

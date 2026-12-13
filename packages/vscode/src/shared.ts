@@ -1,7 +1,6 @@
 // Types and small helpers the extension shares with the hackl binary's
 // protocol: basket targets, annotations, conversation messages and the
 // session records the extension stores.
-import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -24,25 +23,6 @@ export interface ConversationMessage {
   content: string;
   tool_calls?: { id: string; name: string; arguments: string }[];
   tool_call_id?: string;
-}
-
-// A user message that is not a tool result starts a new turn.
-function isTurnStart(message: ConversationMessage): boolean {
-  return message.role === "user" && !message.content.startsWith("HACKL_TOOL_RESULT");
-}
-
-// The history as a chat view shows it: prompts and answers, no tool calls.
-export function displayHistory(history: ConversationMessage[]): ConversationMessage[] {
-  return history.filter((message, index) => {
-    if (message.role === "tool" || (message.role === "user" && !isTurnStart(message))) return false;
-    const next = history[index + 1];
-    return !(message.role === "assistant" && (message.tool_calls?.length || (next && (next.role === "tool" || (next.role === "user" && !isTurnStart(next))))));
-  });
-}
-
-// Messages a finished turn adds to the history after the user's prompt.
-export function historyMessages(answer: { content: string; transcript?: ConversationMessage[] }): ConversationMessage[] {
-  return [...(answer.transcript ?? []), { role: "assistant", content: answer.content }];
 }
 
 export type BackendKind = "local" | "codex";
@@ -184,7 +164,6 @@ export interface HacklConfig {
   model: string;
   enableThinking: boolean;
   debug: boolean;
-  persistSessions: boolean;
   codexEnabled: boolean;
   codexCommand: string;
   codexModel: string;
@@ -262,53 +241,6 @@ export interface HacklSessionRecord {
   targets: HacklTarget[];
   answer?: string;
   annotations: HacklAnnotation[];
-}
-
-let counter = 0;
-
-export function newHacklSessionId(): string {
-  counter += 1;
-  return `hs-${Date.now().toString(36)}-${counter.toString(36)}`;
-}
-
-export async function persistHacklSession(
-  storageRoot: string,
-  session: HacklSessionRecord,
-): Promise<string | undefined> {
-  if (!storageRoot) return undefined;
-  const dir = path.join(storageRoot, "sessions");
-  await fs.mkdir(dir, { recursive: true });
-  const file = path.join(dir, `${session.id}.json`);
-  await fs.writeFile(file, JSON.stringify(session, null, 2), "utf8");
-  return file;
-}
-
-export async function pruneSessionsOnDisk(storageRoot: string, retainCount: number): Promise<void> {
-  if (!storageRoot) return;
-  const dir = path.join(storageRoot, "sessions");
-  const exists = await fs.stat(dir).then(() => true, () => false);
-  if (!exists) return;
-  await pruneOldSessions(dir, retainCount);
-}
-
-async function pruneOldSessions(dir: string, retainCount: number): Promise<void> {
-  if (retainCount <= 0) return;
-  const entries = await fs.readdir(dir).catch(() => [] as string[]);
-  const files = entries.filter((f) => f.startsWith("hs-") && f.endsWith(".json"));
-  if (files.length <= retainCount) return;
-  const stats = await Promise.all(
-    files.map(async (f) => {
-      const full = path.join(dir, f);
-      const st = await fs.stat(full).catch(() => undefined);
-      return st ? { full, mtime: st.mtimeMs } : undefined;
-    }),
-  );
-  const sorted = stats
-    .filter((s): s is { full: string; mtime: number } => Boolean(s))
-    .sort((a, b) => b.mtime - a.mtime);
-  for (const old of sorted.slice(retainCount)) {
-    await fs.unlink(old.full).catch(() => undefined);
-  }
 }
 
 export interface AutocompleteServerStatus {

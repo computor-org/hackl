@@ -1,12 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const fs = require("node:fs/promises");
-const fssync = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
 
-const { BasketService } = require("../dist/basket.js");
-const { newHacklSessionId, persistHacklSession } = require("../dist/shared.js");
 const { targetRevealLocation } = require("../dist/shared.js");
 
 test("targetRevealLocation opens source ranges and revealable staged files", () => {
@@ -69,29 +63,4 @@ test("targetRevealLocation opens source ranges and revealable staged files", () 
     }),
     undefined,
   );
-});
-
-test("persistHacklSession writes a JSON file under extension storage sessions", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "hackl-rs-"));
-  try {
-    const session = {
-      id: newHacklSessionId(),
-      createdAt: new Date().toISOString(),
-      mode: "ask",
-      endpoint: "http://127.0.0.1:1234/v1",
-      model: "test",
-      targets: [],
-      answer: "done",
-      annotations: [],
-    };
-    const file = await persistHacklSession(root, session);
-    assert.ok(file && fssync.existsSync(file));
-    const written = JSON.parse(await fs.readFile(file, "utf8"));
-    assert.equal(written.id, session.id);
-    assert.equal(written.answer, "done");
-    assert.match(file, /\/sessions\//);
-    assert.doesNotMatch(file, /\.hackl/);
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
 });

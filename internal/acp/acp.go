@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,8 +19,8 @@ import (
 	"github.com/computor-org/hackl/internal/chat"
 	"github.com/computor-org/hackl/internal/checkpoint"
 	"github.com/computor-org/hackl/internal/jsonrpc"
-	"github.com/computor-org/hackl/internal/policy"
 	"github.com/computor-org/hackl/internal/prompt"
+	"github.com/computor-org/hackl/internal/sessions"
 	"github.com/computor-org/hackl/internal/tools"
 )
 
@@ -50,7 +49,6 @@ type Server struct {
 	open     Opener
 	mu       sync.Mutex
 	sessions map[string]*session
-	next     int
 	// Extra answers methods beyond ACP, such as the engine controls.
 	Extra   Extra
 	readFS  bool
@@ -58,13 +56,14 @@ type Server struct {
 }
 
 type session struct {
-	id      string
-	app     *app.App
-	open    OpenRequest
-	mode    prompt.Mode
-	history []chat.Message
-	mu      sync.Mutex
-	cancel  context.CancelFunc
+	id   string
+	app  *app.App
+	open OpenRequest
+	mode prompt.Mode
+	// saved holds the conversation, unless the editor sends its own.
+	saved  *sessions.Session
+	mu     sync.Mutex
+	cancel context.CancelFunc
 }
 
 var modes = []map[string]string{
@@ -113,7 +112,7 @@ func (s *Server) handle(ctx context.Context, method string, params json.RawMessa
 		return map[string]any{
 			"protocolVersion": ProtocolVersion,
 			"agentCapabilities": map[string]any{
-				"loadSession":        false,
+				"loadSession":        true,
 				"promptCapabilities": map[string]any{"image": true, "audio": false, "embeddedContext": true},
 				"mcpCapabilities":    map[string]any{"http": true, "sse": false},
 			},
@@ -124,6 +123,15 @@ func (s *Server) handle(ctx context.Context, method string, params json.RawMessa
 		return map[string]any{}, nil
 	case "session/new":
 		return s.newSession(ctx, params)
+	case "session/load":
+		return s.loadSession(ctx, params)
+	case "_hackl/history", "_hackl/close":
+		var p struct{ SessionID string }
+		json.Unmarshal(params, &p)
+		if method == "_hackl/history" {
+			return s.history(p.SessionID)
+		}
+		return s.closeSession(p.SessionID)
 	case "session/prompt":
 		return s.prompt(ctx, params)
 	case "session/set_mode":
@@ -216,41 +224,6 @@ func mcpServers(raw []map[string]any) map[string]any {
 	return out
 }
 
-func (s *Server) newSession(ctx context.Context, params json.RawMessage) (any, error) {
-	var p struct {
-		Cwd        string           `json:"cwd"`
-		MCPServers []map[string]any `json:"mcpServers"`
-		Meta       struct {
-			Hackl struct {
-				Settings map[string]any `json:"settings"`
-				Backend  struct {
-					Kind  string `json:"kind"`
-					Model string `json:"model"`
-				} `json:"backend"`
-			} `json:"hackl"`
-		} `json:"_meta"`
-	}
-	if json.Unmarshal(params, &p) != nil || !filepath.IsAbs(p.Cwd) {
-		return nil, bad("cwd must be an absolute path")
-	}
-	s.mu.Lock()
-	s.next++
-	id := fmt.Sprintf("hackl-%d-%d", os.Getpid(), s.next)
-	s.mu.Unlock()
-	ss := &session{id: id, mode: prompt.Agent}
-	ss.open = OpenRequest{Cwd: p.Cwd, MCP: mcpServers(p.MCPServers), Settings: p.Meta.Hackl.Settings,
-		Codex: p.Meta.Hackl.Backend.Kind == "codex", Model: p.Meta.Hackl.Backend.Model, Ask: s.approver(id)}
-	a, err := s.openApp(ctx, id, ss.open)
-	if err != nil {
-		return nil, err
-	}
-	ss.app = a
-	s.mu.Lock()
-	s.sessions[id] = ss
-	s.mu.Unlock()
-	return map[string]any{"sessionId": id, "modes": map[string]any{"currentModeId": "agent", "availableModes": modes}}, nil
-}
-
 func (s *Server) openApp(ctx context.Context, id string, r OpenRequest) (*app.App, error) {
 	a, err := s.open(ctx, r)
 	if err != nil {
@@ -260,84 +233,6 @@ func (s *Server) openApp(ctx context.Context, id string, r OpenRequest) (*app.Ap
 		a.Session.FS = &clientFS{s: s, session: id}
 	}
 	return a, nil
-}
-
-// clientFS reads and writes through the client's fs/* methods.
-type clientFS struct {
-	s       *Server
-	session string
-}
-
-func (f *clientFS) Read(ctx context.Context, path string) (string, error) {
-	var res struct {
-		Content string `json:"content"`
-	}
-	err := f.s.conn.Call(ctx, "fs/read_text_file", map[string]any{"sessionId": f.session, "path": path}, &res)
-	return res.Content, err
-}
-
-func (f *clientFS) Write(ctx context.Context, path, content string) (string, error) {
-	var res struct {
-		Meta struct {
-			Hackl struct {
-				Report string `json:"report"`
-			} `json:"hackl"`
-		} `json:"_meta"`
-	}
-	err := f.s.conn.Call(ctx, "fs/write_text_file", map[string]any{"sessionId": f.session, "path": path, "content": content}, &res)
-	return res.Meta.Hackl.Report, err
-}
-
-// approver turns Hackl's approvals into session/request_permission.
-func (s *Server) approver(sessionID string) tools.Approver {
-	return func(ctx context.Context, r tools.ApprovalRequest) tools.Approval {
-		options := []map[string]string{{"optionId": "once", "name": r.ApproveLabel, "kind": "allow_once"}}
-		if r.Prefix != "" && len(r.Scopes) > 0 {
-			options[0]["name"] = "Allow once"
-			options = append(options,
-				map[string]string{"optionId": "session", "name": fmt.Sprintf("Allow %q for this session", r.Prefix), "kind": "allow_always"},
-				map[string]string{"optionId": "always", "name": fmt.Sprintf("Always allow %q", r.Prefix), "kind": "allow_always"})
-		}
-		deny := r.DenyLabel
-		if deny == "" {
-			deny = "Deny"
-		}
-		options = append(options, map[string]string{"optionId": "reject", "name": deny, "kind": "reject_once"})
-		title := r.Title
-		if r.Detail != "" {
-			title += "\n" + r.Detail
-		}
-		call := map[string]any{"toolCallId": agent.CallID(ctx), "title": title}
-		if call["toolCallId"] == "" {
-			call["toolCallId"] = "approval"
-		}
-		var res struct {
-			Outcome struct {
-				Outcome  string `json:"outcome"`
-				OptionID string `json:"optionId"`
-			} `json:"outcome"`
-		}
-		// Hackl's own clients show the request as it is instead of parsing
-		// it back out of the option names.
-		meta := r
-		meta.Risky = r.Risky || r.Unsandboxed
-		params := map[string]any{"sessionId": sessionID, "toolCall": call, "options": options, "_meta": map[string]any{"hackl": meta}}
-		if err := s.conn.Call(ctx, "session/request_permission", params, &res); err != nil {
-			return tools.Approval{}
-		}
-		if res.Outcome.Outcome != "selected" {
-			return tools.Approval{}
-		}
-		switch res.Outcome.OptionID {
-		case "once":
-			return tools.Approval{Approved: true, Scope: policy.Once}
-		case "session":
-			return tools.Approval{Approved: true, Scope: policy.Session}
-		case "always":
-			return tools.Approval{Approved: true, Scope: policy.Always}
-		}
-		return tools.Approval{}
-	}
 }
 
 func kindOf(name string) string {
@@ -361,8 +256,8 @@ func (s *Server) update(sessionID string, u map[string]any) {
 	s.conn.Notify("session/update", map[string]any{"sessionId": sessionID, "update": u})
 }
 
-// hacklPrompt is what an editor that keeps the conversation itself sends
-// with a prompt: the history, its open files, basket and backend.
+// hacklPrompt is what a Hackl editor sends with a prompt: its open files,
+// basket and backend, and the history if it keeps the conversation itself.
 type hacklPrompt struct {
 	Mode    string         `json:"mode"`
 	History []chat.Message `json:"history"`
@@ -410,7 +305,7 @@ func (s *Server) prompt(ctx context.Context, params json.RawMessage) (any, error
 	}
 	turnCtx, cancel := context.WithCancel(ctx)
 	ss.cancel = cancel
-	in := agent.TurnInput{Prompt: text, Context: extra, Mode: ss.mode, History: append([]chat.Message(nil), ss.history...), Images: images}
+	in := agent.TurnInput{Prompt: text, Context: extra, Mode: ss.mode, History: append([]chat.Message(nil), ss.saved.History...), Images: images}
 	ss.mu.Unlock()
 	defer func() {
 		ss.mu.Lock()
@@ -430,13 +325,10 @@ func (s *Server) prompt(ctx context.Context, params json.RawMessage) (any, error
 	if err != nil {
 		return nil, err
 	}
-	if own == nil {
-		ss.mu.Lock()
-		ss.history = append(append(ss.history, chat.Message{Role: chat.User, Content: text}), ans.Transcript...)
-		ss.history = append(ss.history, chat.Message{Role: chat.Assistant, Content: ans.Content})
-		ss.mu.Unlock()
+	if own == nil || own.History == nil {
+		ss.record(text, in.Mode, ans.Transcript, ans.Content)
 	}
-	result := map[string]any{"prompt": text, "content": ans.Content, "reasoning": ans.Reasoning, "transcript": ans.Transcript, "model": ss.app.Model, "endpoint": ss.app.Endpoint}
+	result := map[string]any{"sessionId": ss.id, "prompt": text, "content": ans.Content, "reasoning": ans.Reasoning, "transcript": ans.Transcript, "model": ss.app.Model, "endpoint": ss.app.Endpoint}
 	if ans.Annotations != nil {
 		result["annotations"] = ans.Annotations
 	}
@@ -446,7 +338,10 @@ func (s *Server) prompt(ctx context.Context, params json.RawMessage) (any, error
 // adopt applies an editor's own conversation to the turn and switches the
 // backend when the editor picked another one.
 func (s *Server) adopt(ctx context.Context, ss *session, own *hacklPrompt, in *agent.TurnInput) error {
-	in.History, in.Targets, in.CreateAnnotations, in.MaxToolCalls = own.History, own.Targets, own.CreateAnnotations, own.MaxToolCalls
+	in.Targets, in.CreateAnnotations, in.MaxToolCalls = own.Targets, own.CreateAnnotations, own.MaxToolCalls
+	if own.History != nil {
+		in.History = own.History
+	}
 	if own.Mode != "" {
 		in.Mode = prompt.ParseMode(own.Mode)
 	}

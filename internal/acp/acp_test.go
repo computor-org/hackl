@@ -16,6 +16,7 @@ import (
 	"github.com/computor-org/hackl/internal/chat"
 	"github.com/computor-org/hackl/internal/jsonrpc"
 	"github.com/computor-org/hackl/internal/prompt"
+	"github.com/computor-org/hackl/internal/sessions"
 )
 
 type scripted struct {
@@ -54,6 +55,7 @@ type client struct {
 	mu      sync.Mutex
 	updates []map[string]any
 	answer  string
+	root    string
 }
 
 func start(t *testing.T, backend chat.Backend, answer string) (*client, string) {
@@ -68,7 +70,7 @@ func start(t *testing.T, backend chat.Backend, answer string) (*client, string) 
 	}
 	ar, bw := io.Pipe()
 	br, aw := io.Pipe()
-	c := &client{answer: answer}
+	c := &client{answer: answer, root: root}
 	c.conn = jsonrpc.New(jsonrpc.Lines(ar, aw), func(ctx context.Context, method string, params json.RawMessage) (any, error) {
 		var p map[string]any
 		json.Unmarshal(params, &p)
@@ -250,5 +252,66 @@ func TestReviewAndEditorFilesAreWordedByTheBinary(t *testing.T) {
 	user := b.requests[0][len(b.requests[0])-1].Content
 	if !strings.Contains(user, "- a.py [active python] cur 1:2") || !strings.HasSuffix(user, prompt.Review("")) {
 		t.Errorf("%q", user)
+	}
+}
+
+func ask(t *testing.T, c *client, id, text string, meta map[string]any) {
+	t.Helper()
+	params := map[string]any{"sessionId": id, "prompt": []any{map[string]any{"type": "text", "text": text}}}
+	if meta != nil {
+		params["_meta"] = map[string]any{"hackl": meta}
+	}
+	if err := c.conn.Call(context.Background(), "session/prompt", params, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTheSessionKeepsTheConversationForAHacklEditor(t *testing.T) {
+	b := &scripted{answers: []chat.Completion{{Content: "one"}, {Content: "two"}}}
+	c, id := start(t, b, "once")
+	ask(t, c, id, "first", map[string]any{"mode": "ask"})
+	ask(t, c, id, "second", map[string]any{"mode": "ask"})
+	var contents []string
+	for _, m := range b.requests[1][1:] {
+		contents = append(contents, m.Content)
+	}
+	if len(contents) < 3 || contents[0] != "first" || contents[1] != "one" {
+		t.Errorf("second request %q", contents)
+	}
+	var res struct {
+		History []chat.Message `json:"history"`
+	}
+	if err := c.conn.Call(context.Background(), "_hackl/history", map[string]any{"sessionId": id}, &res); err != nil || len(res.History) != 4 || res.History[3].Content != "two" {
+		t.Errorf("%+v %v", res, err)
+	}
+	if err := c.conn.Call(context.Background(), "_hackl/close", map[string]any{"sessionId": id}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.conn.Call(context.Background(), "_hackl/history", map[string]any{"sessionId": id}, &res); err == nil {
+		t.Error("closed session still answers")
+	}
+}
+
+func TestALoadedSessionReplaysAndContinuesTheConversation(t *testing.T) {
+	b := &scripted{answers: []chat.Completion{{Content: "again"}}}
+	c, _ := start(t, b, "once")
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	saved := sessions.New(c.root, "ask", "m")
+	saved.History = []chat.Message{{Role: chat.User, Content: "earlier"}, {Role: chat.Assistant, Content: "answer"}}
+	if err := saved.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.conn.Call(context.Background(), "session/load", map[string]any{"sessionId": saved.ID, "cwd": c.root, "mcpServers": []any{}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(c.kinds(), ","); got != "user_message_chunk,agent_message_chunk" {
+		t.Errorf("replay %s", got)
+	}
+	ask(t, c, saved.ID, "more", nil)
+	if first := b.requests[0][1]; first.Content != "earlier" {
+		t.Errorf("history not continued: %+v", first)
+	}
+	if err := c.conn.Call(context.Background(), "session/load", map[string]any{"sessionId": "no-such", "cwd": c.root}, nil); err == nil {
+		t.Error("loaded a session that does not exist")
 	}
 }

@@ -39,7 +39,6 @@ export function readHacklConfig(): HacklConfig {
     model: (c.get<string>("model", "") || "").trim(),
     enableThinking: get<boolean>("enableThinking"),
     debug: get<boolean>("debug"),
-    persistSessions: get<boolean>("persistSessions"),
     codexEnabled: get<boolean>("codex.enabled"),
     codexCommand: (get<string>("codex.command") || "").trim(),
     codexModel: (get<string>("codex.model") || "").trim(),
@@ -72,6 +71,7 @@ const AGENT_SETTINGS: Record<string, string> = {
   reasoningBudget: "reasoningBudget",
   reasoningEffort: "reasoningEffort",
   codexCommand: "codex.command",
+  persistSessions: "persistSessions",
 };
 
 export function agentSettings(c: vscode.WorkspaceConfiguration): Record<string, unknown> {

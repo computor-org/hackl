@@ -41,6 +41,8 @@ type App struct {
 	Endpoint string
 	Model    string
 	MCP      *mcp.Manager
+	// PersistSessions saves conversations for a later --resume or load.
+	PersistSessions bool
 }
 
 // DefaultContextTokens is the window when neither the server nor the user
@@ -117,7 +119,7 @@ func Open(ctx context.Context, o Options) (*App, error) {
 	sess := &agent.Session{Backend: backend, Root: o.Cwd, MCP: manager, Ask: o.Ask, Audit: o.Audit,
 		Settings: agent.Settings{MaxFileChars: s.MaxToolFileChars, MaxToolCalls: s.MaxToolCalls, ContextTokens: contextTokens, Sandbox: sb,
 			Remote: remote, PrivatePaths: s.PrivatePaths, Vision: vision, Native: native}}
-	return &App{Session: sess, Endpoint: endpoint, Model: model, MCP: manager}, nil
+	return &App{Session: sess, Endpoint: endpoint, Model: model, MCP: manager, PersistSessions: s.PersistSessions}, nil
 }
 
 // Close ends the backend and the MCP servers.
