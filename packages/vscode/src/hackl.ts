@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import { Rpc } from "./rpc";
 import { resolveBinary, startHackl } from "./binary";
 import { errorKeys, newErrorsReport } from "./editDiagnostics";
-import type { ApprovalAnswer, ApprovalScope, ConversationMessage, HacklTarget, PromptMode } from "./shared";
+import type { ApprovalAnswer, ApprovalScope, ConversationMessage, HacklTarget, PromptAnnotations, PromptMode } from "./shared";
 
 // The agent runs in the hackl binary, spoken to over the Agent Client
 // Protocol. This module keeps one `hackl acp` process per window and one ACP
@@ -46,6 +46,7 @@ export interface PromptResult {
   transcript?: ConversationMessage[];
   model?: string;
   endpoint?: string;
+  annotations?: PromptAnnotations;
 }
 
 interface Turn {

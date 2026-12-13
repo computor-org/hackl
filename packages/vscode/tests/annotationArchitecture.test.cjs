@@ -6,9 +6,8 @@ const os = require("node:os");
 const path = require("node:path");
 
 const { BasketService } = require("../dist/basket.js");
-const { parseAnnotationsFromAnswer } = require("../dist/annotations.js");
 const { newHacklSessionId, persistHacklSession } = require("../dist/shared.js");
-const { filterAnnotationsForTargets, targetRevealLocation } = require("../dist/shared.js");
+const { targetRevealLocation } = require("../dist/shared.js");
 
 test("targetRevealLocation opens source ranges and revealable staged files", () => {
   assert.deepEqual(
@@ -70,58 +69,6 @@ test("targetRevealLocation opens source ranges and revealable staged files", () 
     }),
     undefined,
   );
-});
-
-test("filterAnnotationsForTargets keeps only basket-backed annotations", () => {
-  const targets = [
-    { id: "src", kind: "source-range", uri: "file:///repo/a.ts", startLine: 10, endLine: 20 },
-    {
-      id: "staged",
-      kind: "staged-changes",
-      workspaceRoot: "/repo",
-      files: ["src/changed.ts", "src/deleted.ts"],
-      metadata: {
-        annotationLineRanges: [
-          { uri: "file:///repo/src/changed.ts", startLine: 1, endLine: 20 },
-        ],
-      },
-    },
-  ];
-  const result = filterAnnotationsForTargets([
-    { uri: "file:///repo/a.ts", startLine: 12, endLine: 13 },
-    { uri: "file:///repo/a.ts", startLine: 999999, endLine: 1000000 },
-    { uri: "file:///repo/src/changed.ts", startLine: 3, endLine: 4 },
-    { uri: "file:///repo/src/changed.ts", startLine: 4, endLine: 1000 },
-    { uri: "file:///outside.ts", startLine: 1, endLine: 1 },
-  ], targets);
-  assert.equal(result.annotations.length, 2);
-  assert.equal(result.dropped, 3);
-  assert.deepEqual(result.annotations.map((a) => a.targetId), ["src", "staged"]);
-});
-
-test("filterAnnotationsForTargets falls back to file URI for diff targets without hunk metadata", () => {
-  const result = filterAnnotationsForTargets([
-    { uri: "file:///repo/src/changed.ts", startLine: 999999, endLine: 1000000 },
-  ], [{
-    id: "staged",
-    kind: "staged-changes",
-    workspaceRoot: "/repo",
-    files: ["src/changed.ts"],
-  }]);
-  assert.equal(result.annotations.length, 1);
-  assert.equal(result.dropped, 0);
-});
-
-test("parseAnnotationsFromAnswer tags annotations as AI with model", () => {
-  const answer = [
-    "```hackl-annotations",
-    JSON.stringify([{ uri: "file:///a.ts", startLine: 1, endLine: 2, severity: "note", message: "m" }]),
-    "```",
-  ].join("\n");
-  const parsed = parseAnnotationsFromAnswer(answer, undefined, { aiModel: "qwen3" });
-  assert.equal(parsed.annotations.length, 1);
-  assert.equal(parsed.annotations[0].authorType, "ai");
-  assert.equal(parsed.annotations[0].aiModel, "qwen3");
 });
 
 test("persistHacklSession writes a JSON file under extension storage sessions", async () => {

@@ -428,8 +428,11 @@ func (s *Server) prompt(ctx context.Context, params json.RawMessage) (any, error
 		ss.history = append(ss.history, chat.Message{Role: chat.Assistant, Content: ans.Content})
 		ss.mu.Unlock()
 	}
-	return map[string]any{"stopReason": "end_turn", "_meta": map[string]any{"hackl": map[string]any{
-		"content": ans.Content, "reasoning": ans.Reasoning, "transcript": ans.Transcript, "model": ss.app.Model, "endpoint": ss.app.Endpoint}}}, nil
+	result := map[string]any{"content": ans.Content, "reasoning": ans.Reasoning, "transcript": ans.Transcript, "model": ss.app.Model, "endpoint": ss.app.Endpoint}
+	if ans.Annotations != nil {
+		result["annotations"] = ans.Annotations
+	}
+	return map[string]any{"stopReason": "end_turn", "_meta": map[string]any{"hackl": result}}, nil
 }
 
 // adopt applies an editor's own conversation to the turn and switches the
