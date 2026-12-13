@@ -227,7 +227,7 @@ func run(a Args) (int, error) {
 		p = strings.TrimSpace(string(data))
 	}
 	interactive := p == "" && !a.JSON && stdinTTY && a.Command != "review"
-	color := !a.NoColor && isTerminal(os.Stdout) && !a.JSON
+	color := !a.NoColor && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb" && isTerminal(os.Stdout) && !a.JSON
 	var in *lines
 	if stdinTTY && !a.JSON {
 		in = newLines(os.Stdin)

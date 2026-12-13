@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/computor-org/hackl/internal/agent"
+	"github.com/computor-org/hackl/internal/term"
 )
 
 const (
@@ -33,6 +34,25 @@ type Renderer struct {
 	// entries as file:line lines once the answer is complete.
 	answer  strings.Builder
 	printed int
+	// Markdown draws the answer with styles when Color is on; it is made
+	// for each answer, with the terminal's width at that time.
+	md *term.Markdown
+}
+
+// write shows the next piece of the answer.
+func (r *Renderer) write(s string) {
+	if !r.Color {
+		fmt.Fprint(r.Out, s)
+		return
+	}
+	if r.md == nil {
+		width := 0
+		if f, ok := r.Out.(*os.File); ok {
+			width = term.Columns(f)
+		}
+		r.md = &term.Markdown{Out: r.Out, Width: width, Color: true, Links: os.Getenv("FORCE_HYPERLINK") != "0"}
+	}
+	r.md.Write(s)
 }
 
 const annotationFence = "```hackl-annotations"
@@ -120,7 +140,7 @@ func (r *Renderer) Handle(e agent.Event) {
 			r.answer.WriteString(e.Text)
 			text := r.answer.String()
 			if end := visible(text); end > r.printed {
-				fmt.Fprint(r.Out, text[r.printed:end])
+				r.write(text[r.printed:end])
 				r.printed = end
 			}
 		} else if r.Thinking {
@@ -150,8 +170,11 @@ func (r *Renderer) Handle(e agent.Event) {
 		if notes != nil {
 			rest = strings.TrimSpace(text[r.printed:visible(text)])
 		}
-		fmt.Fprint(r.Out, rest)
-		if !strings.HasSuffix(text[:r.printed]+rest, "\n") && text != "" {
+		r.write(rest)
+		if r.md != nil {
+			r.md.Close()
+			r.md = nil
+		} else if !strings.HasSuffix(text[:r.printed]+rest, "\n") && text != "" {
 			fmt.Fprintln(r.Out)
 		}
 		for _, n := range notes {
