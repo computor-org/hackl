@@ -379,9 +379,11 @@ const MaxOverwriteLines = 400
 var elision = regexp.MustCompile(`(?im)^\s*(?://|#|/\*|<!--|--)?\s*\.\.\.?\s*(?:\(?\s*)?(?:existing|rest|remaining|unchanged|same|other|previous)\b`)
 
 // OverwriteRefusal explains why create_file may not replace existing, or "".
-func OverwriteRefusal(path, existing, content string) string {
+// own is true for a file create_file wrote in this session, whose whole text
+// the model knows, so its length does not matter.
+func OverwriteRefusal(path, existing, content string, own bool) string {
 	lines := strings.Count(existing, "\n") + 1
-	if lines > MaxOverwriteLines {
+	if !own && lines > MaxOverwriteLines {
 		return fmt.Sprintf("%s has %d lines; overwrite is for files up to %d lines. Use replace_text.", path, lines, MaxOverwriteLines)
 	}
 	if elision.MatchString(content) {

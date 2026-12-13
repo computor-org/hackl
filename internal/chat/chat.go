@@ -56,6 +56,10 @@ type ToolSpec struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
 	Parameters  map[string]any `json:"parameters"`
+	// MaxArguments overrides Options.MaxCallArguments for this tool when
+	// positive. A tool without free text needs few characters, so a small
+	// limit cuts a call that degenerated into repeated keys early.
+	MaxArguments int `json:"-"`
 }
 
 // Completion is one answer.
@@ -98,8 +102,29 @@ type Options struct {
 	MaxCallArguments int
 }
 
-// ErrCallTooLong reports a tool call cut at Options.MaxCallArguments.
+// ErrCallTooLong reports a tool call cut at its argument limit.
 var ErrCallTooLong = errors.New("tool call arguments too long")
+
+// CallTooLong names the cut tool and its limit, and matches ErrCallTooLong.
+type CallTooLong struct {
+	Name  string
+	Limit int
+}
+
+func (e *CallTooLong) Error() string {
+	return fmt.Sprintf("%s call arguments past %d characters", e.Name, e.Limit)
+}
+
+func (e *CallTooLong) Is(target error) bool { return target == ErrCallTooLong }
+
+func (o Options) argumentLimit(name string) int {
+	for _, t := range o.Tools {
+		if t.Name == name && t.MaxArguments > 0 {
+			return t.MaxArguments
+		}
+	}
+	return o.MaxCallArguments
+}
 
 // Backend answers chat requests.
 type Backend interface {
@@ -339,7 +364,7 @@ func (b *OpenAI) complete(ctx context.Context, messages []Message, o Options) (C
 		return Completion{}, &statusError{resp.StatusCode, e.Error.Message, requestError(b.endpoint, resp.StatusCode, e.Error.Message, strings.TrimSpace(b.cfg.APIKey) != "")}
 	}
 	if o.OnDelta != nil {
-		return readStream(resp.Body, o.OnDelta, o.MaxCallArguments)
+		return readStream(resp.Body, o.OnDelta, o.argumentLimit)
 	}
 	return readWhole(resp.Body)
 }
@@ -437,7 +462,7 @@ type stream struct {
 	content, reasoning strings.Builder
 	calls              map[int]*ToolCall
 	onDelta            func(DeltaKind, string) error
-	maxCallArguments   int
+	argumentLimit      func(name string) int
 }
 
 func (st *stream) finish(err error) (Completion, error) {
@@ -513,8 +538,8 @@ func (st *stream) apply(data string) error {
 		}
 		call.Name += w.Function.Name
 		call.Arguments += w.Function.Arguments
-		if st.maxCallArguments > 0 && len(call.Arguments) > st.maxCallArguments {
-			return ErrCallTooLong
+		if limit := st.argumentLimit(call.Name); limit > 0 && len(call.Arguments) > limit {
+			return &CallTooLong{Name: call.Name, Limit: limit}
 		}
 	}
 	if t := ch.Delta.ReasoningContent + ch.Delta.Reasoning; t != "" {
@@ -532,8 +557,8 @@ func (st *stream) apply(data string) error {
 
 // readStream reads server-sent events: data lines up to a blank line form
 // one event.
-func readStream(r io.Reader, onDelta func(DeltaKind, string) error, maxCallArguments int) (Completion, error) {
-	st := &stream{calls: map[int]*ToolCall{}, onDelta: onDelta, maxCallArguments: maxCallArguments}
+func readStream(r io.Reader, onDelta func(DeltaKind, string) error, argumentLimit func(name string) int) (Completion, error) {
+	st := &stream{calls: map[int]*ToolCall{}, onDelta: onDelta, argumentLimit: argumentLimit}
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
 	var data strings.Builder

@@ -264,3 +264,29 @@ func TestAToolCallPastItsLimitEndsTheStream(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestEachToolHasItsOwnArgumentLimit(t *testing.T) {
+	// The same 600 characters of arguments for two tools: read_file takes
+	// few, create_file many.
+	stream := func(name string) func(http.ResponseWriter, map[string]any) {
+		return func(w http.ResponseWriter, _ map[string]any) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":%q,\"arguments\":\"{\\\"path\\\":\\\"a\\\"\"}}]}}]}\n\n", name)
+			for range 50 {
+				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\",\\\"end_line\\\":7845\"}}]}}]}\n\n")
+			}
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
+		}
+	}
+	tools := []ToolSpec{{Name: "read_file", MaxArguments: 200}, {Name: "create_file"}}
+	for name, cut := range map[string]bool{"read_file": true, "create_file": false} {
+		srv, _ := server(t, stream(name))
+		_, err := New(Config{Endpoint: srv.URL}).Complete(context.Background(), nil, Options{
+			OnDelta: func(DeltaKind, string) error { return nil }, Tools: tools, MaxCallArguments: 40000,
+		})
+		var long *CallTooLong
+		if errors.As(err, &long) != cut || (cut && (long.Name != name || long.Limit != 200)) {
+			t.Fatal(name, err)
+		}
+	}
+}

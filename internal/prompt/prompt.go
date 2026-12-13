@@ -114,7 +114,7 @@ var (
 		`HACKL_TOOL {"name":"read_file","path":"X","start_line":1,"end_line":120}`,
 		"To edit, reply ONLY:",
 		`HACKL_TOOL {"name":"replace_text","path":"X","old_text":"exact old text","new_text":"replacement text"}`,
-		`New file? create_file writes it whole, parent folders included. Rewriting most of a small file? Add "overwrite":true:`,
+		`New file, or most of a small file rewritten? create_file writes it whole, parent folders included:`,
 		`HACKL_TOOL {"name":"create_file","path":"new.py","content":"full text of the new file"}`,
 		`replace_text must use a unique exact old_text; several changes in one file go in one call as "edits":[{"old_text":...,"new_text":...}].`,
 		"Several independent HACKL_TOOL calls may go in one answer; each gets its HACKL_TOOL_RESULT.",
