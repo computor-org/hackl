@@ -156,7 +156,7 @@ async function testReviewCommandStartsReview(api) {
     const chat = requests.find((entry) => entry.path.endsWith("/chat/completions"));
     assert.ok(chat, "hackl.reviewStagedChanges sends a chat request without further input");
     const messages = JSON.stringify(chat.body?.messages ?? "");
-    assert.match(messages, /Review the selected context for correctness/, "the review prompt is sent");
+    assert.match(messages, /Review the attached changes and context/, "the review prompt is sent");
     assert.match(messages, /review-me\.ts/, "the attached context is part of the review request");
   } finally {
     api.clearBasket();
