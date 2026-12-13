@@ -8,6 +8,11 @@
   --accent: #4ea1ff;
   --danger: #f14c4c;
   --radius: 8px;
+  --md-border: var(--border);
+  --md-code-bg: #1b1b1b;
+  --md-muted: var(--muted);
+  --md-fg: var(--fg);
+  --md-surface: var(--surface-strong);
 }
 
 * { box-sizing: border-box; }

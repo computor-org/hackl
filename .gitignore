@@ -13,3 +13,4 @@ npm-debug.log*
 .env
 .env.*
 packages/vscode/bin/
+packages/vscode/media/shared/
