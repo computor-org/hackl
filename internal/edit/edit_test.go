@@ -112,3 +112,19 @@ func TestOverwriteRefusesLargeFilesAndElision(t *testing.T) {
 		t.Error("own large file refused")
 	}
 }
+
+func TestHunksMatchTheOriginalText(t *testing.T) {
+	// Against the original "b" is unique, one after another it would match twice.
+	got, _, err := Apply("a\nb\n", []Hunk{{Old: "a", New: "b"}, {Old: "b", New: "c"}})
+	if err != nil || got != "b\nc\n" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	// A hunk written against the text an earlier one leaves still applies.
+	got, _, err = Apply("x = 1\n", []Hunk{{Old: "x = 1", New: "x = 2"}, {Old: "x = 2", New: "x = 3"}})
+	if err != nil || got != "x = 3\n" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	if _, _, err := Apply("abc\n", []Hunk{{Old: "ab", New: "X"}, {Old: "bc", New: "Y"}}); err == nil || !regexp.MustCompile("overlapping").MatchString(err.Error()) {
+		t.Fatalf("overlap: %v", err)
+	}
+}

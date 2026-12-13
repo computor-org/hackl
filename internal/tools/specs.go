@@ -29,7 +29,7 @@ var (
 		})}
 	// One shape only, so a call cannot mix the top-level and the list form.
 	replaceSpec = chat.ToolSpec{Name: ReplaceText,
-		Description: "Replace text in an existing file. Each old_text must match one place; indentation and trailing-space differences are tolerated. All changes to one file go in one call, applied in order and all or nothing.",
+		Description: "Replace text in an existing file. Copy each old_text from what read_file showed, as short as possible while it matches one place; indentation and trailing-space differences are tolerated. All changes to one file go in one call, each matched against the file as it is now, all or nothing.",
 		Parameters: obj([]string{"path", "edits"}, map[string]any{
 			"path": prop("string", "Path relative to the workspace root."),
 			"edits": map[string]any{"type": "array", "description": "Replacements in this file.",

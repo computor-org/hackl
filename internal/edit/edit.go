@@ -9,6 +9,7 @@ package edit
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode"
 )
@@ -44,15 +45,51 @@ const (
 	several
 )
 
-// Apply applies hunks in order, each to the text the earlier ones left, and
-// all or nothing: the first failure leaves the text untouched.
+// Apply locates every hunk in the original text, as models write them against
+// the file they read, and applies all or nothing. Hunks that only match one
+// after another, each in the text the earlier ones left, are applied that way.
 func Apply(text string, hunks []Hunk) (string, []Kind, error) {
+	locs := make([]located, len(hunks))
+	for i, h := range hunks {
+		loc, m := Locate(text, h)
+		if m != found {
+			if out, kinds, err := applyInOrder(text, hunks); err == nil {
+				return out, kinds, nil
+			}
+			return text, nil, fmt.Errorf("%s", missMessage(text, hunks, i, m))
+		}
+		locs[i] = loc
+	}
+	order := make([]int, len(locs))
+	for i := range order {
+		order[i] = i
+	}
+	sort.Slice(order, func(a, b int) bool { return locs[order[a]].start < locs[order[b]].start })
+	for k := 1; k < len(order); k++ {
+		a, b := order[k-1], order[k]
+		if locs[b].start < locs[a].end {
+			return text, nil, fmt.Errorf("Edits %d and %d change overlapping text. Merge them into one edit. Nothing was changed.", min(a, b)+1, max(a, b)+1)
+		}
+	}
+	out := text
+	for k := len(order) - 1; k >= 0; k-- {
+		l := locs[order[k]]
+		out = out[:l.start] + l.replacement + out[l.end:]
+	}
+	kinds := make([]Kind, len(locs))
+	for i, l := range locs {
+		kinds[i] = l.kind
+	}
+	return out, kinds, nil
+}
+
+func applyInOrder(text string, hunks []Hunk) (string, []Kind, error) {
 	current := text
 	var kinds []Kind
-	for i, h := range hunks {
+	for _, h := range hunks {
 		loc, m := Locate(current, h)
 		if m != found {
-			return text, nil, fmt.Errorf("%s", missMessage(current, hunks, i, m))
+			return text, nil, fmt.Errorf("no match")
 		}
 		current = current[:loc.start] + loc.replacement + current[loc.end:]
 		kinds = append(kinds, loc.kind)
