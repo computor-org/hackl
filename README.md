@@ -186,6 +186,14 @@ Hackl's text protocol (`HACKL_TOOL {...}`), and Hackl switches to it by itself
 when a server refuses tool definitions. `"toolCalls": "text"` in the config
 or `HACKL_TOOL_CALLS=text` forces the text protocol.
 
+## Answers in the terminal
+
+In a terminal the CLI draws answers with styles and colors: headings, bold,
+lists, quotes and links, tables fitted to the window, highlighted code blocks,
+and LaTeX as Unicode, with fractions, sums and matrices laid out over several
+lines. Piped output, `--json`, `--no-color`, `NO_COLOR` and `TERM=dumb` keep the
+raw Markdown, and `FORCE_HYPERLINK=0` turns off clickable links.
+
 ## Web UI
 
 `hackl serve` runs the agent behind a loopback WebSocket and serves the web
