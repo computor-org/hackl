@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.2
+
+- The CLI has an install script for Linux and macOS (`curl -fsSL https://raw.githubusercontent.com/computor-org/hackl/main/scripts/install.sh | sh`) and one for Windows PowerShell (`install.ps1`). A `hackl` installed that way checks for a new release once a day in the background and uses it from the next start. `hackl update` updates at once, and `HACKL_DISABLE_AUTOUPDATE=1` turns the daily check off.
+- The VS Code extension always runs the `hackl` it ships, unless `hackl.binaryPath` names another one, so a `hackl` on `PATH` no longer changes what the extension runs.
+
 ## 0.10.1
 
 - Tool output inside a turn stays whole again. Shrinking older output to its first line made the model read the same file sections again: on 20 FortBench tasks it needed 1.7 times as many model requests. With whole output it needs 27% fewer requests than 0.10.0.
