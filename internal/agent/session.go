@@ -149,7 +149,8 @@ func (s *Session) newTurn(ctx context.Context, in TurnInput, emit func(Event)) *
 	if t.maxChars <= 0 {
 		t.maxChars = 24000
 	}
-	if (in.Mode == prompt.Work || in.Mode == prompt.Agent || in.Mode == prompt.Yolo) && IsOrientationPrompt(in.Prompt) {
+	// With a shell the model lists the workspace itself, as it would anyway.
+	if in.Mode == prompt.Work && IsOrientationPrompt(in.Prompt) {
 		emit(Event{Type: EvPhase, Text: "Inspecting workspace files..."})
 		if r := t.ws.SearchFiles(ctx, tools.SearchFilesRequest{Glob: "**/*", MaxResults: 50}); r.OK {
 			t.listing = r.Content
@@ -278,7 +279,7 @@ func (s *Session) messages(in TurnInput, t *turn) ([]chat.Message, string) {
 	if s.Settings.Vision != nil && !*s.Settings.Vision {
 		images = nil
 	}
-	pin := prompt.Input{Prompt: in.Prompt, Context: s.context(in.Context, t.ws.Root, t.listing), Mode: in.Mode, Native: native,
+	pin := prompt.Input{Prompt: in.Prompt, Context: s.context(in.Context, t.listing), Mode: in.Mode, Native: native,
 		History: in.History, Targets: in.Targets, CreateAnnotations: in.CreateAnnotations,
 		Environment: prompt.Environment(in.Mode, t.ws.Root, s.Settings.Sandbox, time.Now()), Images: images,
 		Instructions: instructions(t.ws.Root, t.home)}
@@ -304,13 +305,15 @@ func instructions(root, home string) string {
 	return strings.Join(parts, "\n\n")
 }
 
-func (s *Session) context(editor, root, listing string) string {
+func (s *Session) context(editor, listing string) string {
 	if editor == "" {
 		editor = "[no editor context]"
 	}
-	sections := []string{"workspace root: " + root, editor}
+	// The environment block names the workspace root.
+	sections := []string{editor}
 	if listing != "" {
-		sections = append(sections, "workspace files (collected by Hackl):\n"+listing+"\nUse this inventory for orientation; do not repeat an empty search unless more detail is needed.")
+		names := strings.ReplaceAll(listing, ": file name match", "")
+		sections = append(sections, "workspace files (collected by Hackl):\n"+names+"\nUse this inventory for orientation; do not repeat an empty search unless more detail is needed.")
 	}
 	return strings.Join(sections, "\n\n")
 }
