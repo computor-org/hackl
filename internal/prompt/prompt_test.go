@@ -34,7 +34,7 @@ func TestNativeAndTextPromptsDiffer(t *testing.T) {
 		t.Error("tool protocol mix-up")
 	}
 	for _, m := range []Mode{Agent, Yolo} {
-		if !strings.Contains(SystemPrompt(m, true), "verify with a build and a test that covers every case") {
+		if !strings.Contains(SystemPrompt(m, true), "the cheapest check that every case the task names works") {
 			t.Errorf("%s lacks the verification rule", m)
 		}
 	}
