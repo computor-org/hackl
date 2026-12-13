@@ -94,9 +94,18 @@ export type PromptProgress =
   | { type: "delta"; channel: "answer" | "reasoning"; text: string };
 
 export interface ChatBackendsState {
-  local: { available: boolean; endpoint?: string; model?: string; models?: string[] };
+  local: { available: boolean; endpoint?: string; model?: string; models: string[] };
   codex: { available: boolean; models: string[]; authMode: "chatgpt" | "apikey" | "none"; needsLogin: boolean };
   current: { kind: "local" | "codex"; model?: string };
+  // Short display labels of model ids, from the binary.
+  labels: Record<string, string>;
+}
+
+// The binary's answer to _hackl/backends: what the chat shows, plus the
+// backend a prompt goes to or why it cannot.
+export interface BackendsState extends ChatBackendsState {
+  prompt?: { kind: "local" | "codex"; model?: string };
+  error?: string;
 }
 
 export interface ChatState {

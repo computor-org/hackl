@@ -331,6 +331,25 @@ try {
   assert.ok(promptBox);
   assert.ok(viewport);
   assert.ok(promptBox.y + promptBox.height <= viewport.height, "prompt box should stay visible");
+  // Model names show as the binary's short labels.
+  await page.evaluate(() => {
+    const id = "unsloth/qwen3.8:27b@128k";
+    window.dispatchEvent(new MessageEvent("message", {
+      data: {
+        type: "state",
+        enableThinking: false,
+        endpoint: "http://localhost:1234/v1",
+        model: id,
+        backends: {
+          local: { available: true, endpoint: "http://localhost:1234/v1", model: id, models: [id] },
+          codex: { available: false, models: [], authMode: "none", needsLogin: false },
+          current: { kind: "local", model: id },
+          labels: { [id]: "qwen3.8:27b" },
+        },
+      },
+    }));
+  });
+  assert.equal(await page.locator("#model-label").innerText(), "qwen3.8:27b");
   console.log("webview UI smoke passed");
 } finally {
   await browser.close();

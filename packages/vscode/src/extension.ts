@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import {
   ApprovalRequester,
+  BackendsState,
   BasketBridge,
   ChatAnswer,
   ChatBackendsState,
@@ -19,8 +20,6 @@ import {
   PromptMode,
   normalizeApproval,
   normalizeBackendChoice,
-  pickAvailableModel,
-  shortModelLabel,
 } from "./shared";
 import { HacklAgent, type AgentEvent } from "./hackl";
 import { createDebugLog, disposeDebugLog } from "./debugLog";
@@ -54,15 +53,6 @@ let activationDebug: ReturnType<typeof createDebugLog> | undefined;
 let agent: HacklAgent | undefined;
 let connectionConfigurationWriteDepth = 0;
 
-interface CodexDetection {
-  available: boolean;
-  command: string;
-  authMode: "chatgpt" | "apikey" | "none";
-  models: string[];
-  modelContextWindows: Record<string, number>;
-  error?: string;
-}
-
 interface ProbeResult {
   candidate: string;
   endpoint: string;
@@ -71,8 +61,16 @@ interface ProbeResult {
   ctx?: number;
 }
 
-function detectCodex(command: string): Promise<CodexDetection | undefined> {
-  return agent?.call<CodexDetection>("_hackl/codex/detect", { command }).catch(() => undefined) ?? Promise.resolve(undefined);
+// The backends as the binary sees them, with the user's pick. For a prompt
+// only the backend it goes to is resolved, without probing local servers.
+async function backendsState(prompt = false): Promise<BackendsState | undefined> {
+  return agent?.call<BackendsState>("_hackl/backends", {
+    cwd: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "",
+    settings: agentSettings(vscode.workspace.getConfiguration("hackl")),
+    codex: readHacklConfig().codexEnabled,
+    choice: readBackendChoice(),
+    prompt,
+  }).catch(() => undefined);
 }
 
 const API_KEY_SECRET = "hackl.apiKey";
@@ -315,19 +313,17 @@ async function refreshConnectionConfiguration(
   const cfg = readHacklConfig();
   const stored = readBackendChoice();
   if (change.localSelection && stored?.kind === "local") {
-    const probed = cfg.model ? undefined : await tryProbe(cfg.endpoint, cfg.endpointConfigured);
+    const state = cfg.model ? undefined : await backendsState();
     await writeBackendChoice({
       kind: "local",
       endpoint: cfg.endpoint || undefined,
-      model: cfg.model || probed?.model || stored.model,
+      model: cfg.model || state?.local.model || stored.model,
     });
   } else if (change.codexSelection && stored?.kind === "codex") {
-    const detected = cfg.codexModel
-      ? undefined
-      : await detectCodex(cfg.codexCommand);
+    const state = cfg.codexModel ? undefined : await backendsState();
     await writeBackendChoice({
       kind: "codex",
-      model: cfg.codexModel || detected?.models[0] || stored.model,
+      model: cfg.codexModel || state?.codex.models[0] || stored.model,
     });
   }
 
@@ -347,22 +343,16 @@ function makeBasketBridge(basket: BasketService): BasketBridge {
 
 async function refreshStatus(): Promise<void> {
   if (!statusBarItem) return;
-  const cfg = readHacklConfig();
-  const choice = readBackendChoice();
-  if (choice?.kind === "codex" && cfg.codexEnabled) {
-    const codex = await detectCodex(cfg.codexCommand);
-    if (codex?.available && codex.authMode !== "none") {
-      statusBarItem.text = `$(zap) Codex · ${shortModelLabel(choice.model)}`;
-      statusBarItem.tooltip = `Hackl connected via codex app-server (${choice.model})`;
-      statusBarItem.show();
-      return;
-    }
-  }
-  const probe = await tryProbe(cfg.endpoint, cfg.endpointConfigured);
-  if (probe?.ok) {
-    const chatModel = cfg.model || (choice?.kind === "local" ? choice.model : "") || probe.model;
-    statusBarItem.text = `$(pulse) ${chatModel ? shortModelLabel(chatModel) : "Hackl"}`;
-    statusBarItem.tooltip = `Hackl connected to ${probe.endpoint}`;
+  const state = await backendsState();
+  const label = (id: string) => state?.labels[id] ?? id;
+  const model = state?.current.model ?? "";
+  if (state?.current.kind === "codex") {
+    statusBarItem.text = `$(zap) Codex · ${label(model)}`;
+    statusBarItem.tooltip = `Hackl connected via codex app-server (${model})`;
+  } else if (state?.local.available) {
+    const chatModel = model || state.local.model || "";
+    statusBarItem.text = `$(pulse) ${chatModel ? label(chatModel) : "Hackl"}`;
+    statusBarItem.tooltip = `Hackl connected to ${state.local.endpoint}`;
   } else {
     statusBarItem.text = "$(plug) Hackl: connect";
     statusBarItem.tooltip = "No model detected. Click for setup help.";
@@ -371,32 +361,27 @@ async function refreshStatus(): Promise<void> {
 }
 
 async function pickBackend(view: ChatViewProvider): Promise<void> {
-  const cfg = readHacklConfig();
   const items: Array<vscode.QuickPickItem & { choice: BackendChoice }> = [];
-  const probe = await tryProbe(cfg.endpoint, cfg.endpointConfigured);
-  if (probe?.ok) {
-    const localModels = await listModels(probe.endpoint, cfg.endpointConfigured);
-    const models = localModels.length ? localModels : [probe.model ?? ""];
+  const state = await backendsState();
+  if (state?.local.available) {
+    const models = state.local.models.length ? state.local.models : [state.local.model ?? ""];
     for (const model of models) {
       items.push({
         label: `$(pulse) ${model || "Local"}`,
-        description: probe.endpoint,
+        description: state.local.endpoint,
         detail: "Local OpenAI-compatible server",
-        choice: { kind: "local", endpoint: probe.endpoint, model },
+        choice: { kind: "local", endpoint: state.local.endpoint, model },
       });
     }
   }
-  if (cfg.codexEnabled) {
-    const codex = await detectCodex(cfg.codexCommand);
-    if (codex?.available && codex.authMode !== "none") {
-      for (const model of codex.models) {
-        items.push({
-          label: `$(zap) ${model}`,
-          description: "Codex",
-          detail: `codex app-server · ${codex.authMode === "chatgpt" ? "ChatGPT login" : "API key"}`,
-          choice: { kind: "codex", model },
-        });
-      }
+  if (state?.codex.available && !state.codex.needsLogin) {
+    for (const model of state.codex.models) {
+      items.push({
+        label: `$(zap) ${model}`,
+        description: "Codex",
+        detail: `codex app-server · ${state.codex.authMode === "chatgpt" ? "ChatGPT login" : "API key"}`,
+        choice: { kind: "codex", model },
+      });
     }
   }
   if (items.length === 0) {
@@ -540,19 +525,13 @@ export async function deactivate(): Promise<void> {
   disposeDebugLog();
 }
 
-// The backend the user picked: a Codex model, or the local server.
-async function promptBackend(cfg: ReturnType<typeof readHacklConfig>): Promise<{ kind: "local" | "codex"; model?: string } | { error: string }> {
-  const stored = readBackendChoice();
-  if (stored?.kind !== "codex" || !cfg.codexEnabled) {
-    const model = cfg.model || (stored?.kind === "local" ? stored.model : "");
-    return { kind: "local", ...(model ? { model } : {}) };
-  }
-  const codex = await detectCodex(cfg.codexCommand);
-  if (!codex?.available) return { error: `Codex is not available: ${codex?.error ?? "command not found"}` };
-  if (codex.authMode === "none") return { error: "Codex is installed but not logged in. Run `codex login`, then try again." };
-  const model = pickAvailableModel(codex.models, stored.model ?? readGlobalCodexModel());
-  if (!model) return { error: "Codex is installed but no Codex models are available." };
-  return { kind: "codex", model };
+// The backend the binary resolved for a prompt from the user's pick.
+async function promptBackend(): Promise<{ kind: "local" | "codex"; model?: string } | { error: string }> {
+  const state = await backendsState(true);
+  if (!state) return { error: "Hackl is not running." };
+  if (state.error || !state.prompt) return { error: state.error ?? "No backend." };
+  const { kind, model } = state.prompt;
+  return { kind, ...(model ? { model } : {}) };
 }
 
 // Turn events the chat view shows: streamed text, phases, failed tools and the
@@ -601,7 +580,7 @@ async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
   const cfg = readHacklConfig();
   const endpointApproval = await requireEndpointApproval(cfg.endpoint, cfg.endpointConfigured, requestApproval);
   if (endpointApproval) return endpointApproval;
-  const backend = await promptBackend(cfg);
+  const backend = await promptBackend();
   if ("error" in backend) return { content: backend.error };
   if (!agent) return { content: "Hackl is not running." };
   // Without a folder the agent works in an empty one: it can answer over the
@@ -687,15 +666,15 @@ async function requireEndpointApproval(
 
 async function currentChatState(): Promise<ChatState> {
   const cfg = readHacklConfig();
-  const codex = cfg.codexEnabled ? await detectCodex(cfg.codexCommand) : undefined;
-  // Probe the configured endpoint even when it is non-local: a /models probe
-  // sends no user content, and the send-time approval gate below remains the
-  // privacy boundary. Skipping the probe here made a reachable non-local
-  // endpoint render as "Not reachable" and silently fall back to codex.
-  const probe = await tryProbe(cfg.endpoint, cfg.endpointConfigured);
-  const localModels = probe?.ok ? await listModels(probe.endpoint, cfg.endpointConfigured) : [];
-  const choice = effectiveBackendChoice(probe, codex, cfg.model);
-  const backends = buildBackendsState(choice, probe, codex, localModels);
+  // The binary probes the configured endpoint even when it is non-local: a
+  // /models probe sends no user content, and the send-time approval gate
+  // below remains the privacy boundary.
+  const backends: ChatBackendsState = await backendsState() ?? {
+    local: { available: false, models: [] },
+    codex: { available: false, models: [], authMode: "none", needsLogin: false },
+    current: { kind: "local" },
+    labels: {},
+  };
   const base: ChatState = {
     type: "state",
     enableThinking: cfg.enableThinking,
@@ -704,66 +683,18 @@ async function currentChatState(): Promise<ChatState> {
   if (await untrustedEndpoint(cfg.endpoint, cfg.endpointConfigured)) {
     return { ...base, connected: false, endpoint: cfg.endpoint, endpointApprovalRequired: true };
   }
-  if (choice.kind === "codex" && backends.codex.available && !backends.codex.needsLogin) {
-    return { ...base, connected: true, endpoint: "codex", model: choice.model, endpointApprovalRequired: false };
+  const current = backends.current;
+  if (current.kind === "codex" && backends.codex.available && !backends.codex.needsLogin) {
+    return { ...base, connected: true, endpoint: "codex", model: current.model, endpointApprovalRequired: false };
   }
-  if (cfg.endpointConfigured && cfg.endpoint && !probe?.ok) {
+  if (cfg.endpointConfigured && cfg.endpoint && !backends.local.available) {
     return { ...base, endpoint: cfg.endpoint, endpointApprovalRequired: false };
   }
   return {
     ...base,
-    connected: Boolean(probe?.ok),
-    endpoint: probe?.endpoint,
-    model: choice.kind === "local" ? choice.model || probe?.model : probe?.model,
+    connected: backends.local.available,
+    endpoint: backends.local.endpoint,
+    model: backends.local.model,
     endpointApprovalRequired: false,
-  };
-}
-
-function effectiveBackendChoice(
-  probe: ProbeResult | undefined,
-  codex: CodexDetection | undefined,
-  configuredModel: string,
-): BackendChoice {
-  const stored = readBackendChoice();
-  if (stored?.kind === "codex" && codex?.available && codex.authMode !== "none") {
-    const model = pickAvailableModel(codex.models, stored.model);
-    if (model) return { kind: "codex", model };
-  }
-  if (stored?.kind === "local") {
-    return {
-      kind: "local",
-      model: configuredModel || stored.model || probe?.model || "",
-      endpoint: stored.endpoint ?? probe?.endpoint,
-    };
-  }
-  if (probe?.ok) {
-    return { kind: "local", model: configuredModel || probe.model || "", endpoint: probe.endpoint };
-  }
-  if (codex?.available && codex.authMode !== "none" && codex.models.length > 0) {
-    return { kind: "codex", model: codex.models[0] };
-  }
-  return { kind: "local", model: "", endpoint: probe?.endpoint };
-}
-
-function buildBackendsState(
-  current: BackendChoice,
-  probe: ProbeResult | undefined,
-  codex: CodexDetection | undefined,
-  localModels: string[],
-): ChatBackendsState {
-  return {
-    local: {
-      available: Boolean(probe?.ok),
-      endpoint: probe?.endpoint,
-      model: current.kind === "local" ? current.model || probe?.model : probe?.model,
-      models: localModels,
-    },
-    codex: {
-      available: Boolean(codex?.available),
-      models: codex?.models ?? [],
-      authMode: codex?.authMode ?? "none",
-      needsLogin: Boolean(codex?.available && codex.authMode === "none"),
-    },
-    current: { kind: current.kind, model: current.model || undefined },
   };
 }
