@@ -134,7 +134,7 @@ try {
     window.dispatchEvent(new MessageEvent("message", {
       data: {
         type: "answer",
-        text: "Energy is $E=mc^2$.\n\n$$F=ma$$\n\n```js\nconst mass = 1;\n```",
+        text: "Energy is $E=mc^2$, \\(p=mv\\), but $5 and $10 stay text.\n\n$$\nF\n= ma\n$$\n\n```js\nconst mass = 1;\n```",
       },
     }));
   });
@@ -143,6 +143,13 @@ try {
   assert.equal(await page.locator(".user .body").innerText(), "Explain energy");
   assert.match(await page.locator(".assistant .body").innerText(), /Energy is/);
   assert.match(await page.locator(".assistant pre code").innerText(), /const mass = 1/);
+  assert.equal(await page.locator(".assistant .code-block .hl-kw").first().innerText(), "const");
+  assert.equal(await page.locator(".assistant .code-lang").innerText(), "js");
+  assert.equal(await page.locator(".assistant .code-copy").count(), 1);
+  assert.match(await page.locator(".assistant .body").innerText(), /\$5 and \$10 stay text/);
+  assert.equal(await page.locator(".assistant .math-block .katex-display").count(), 1);
+  assert.equal(await page.locator(".assistant .math-block annotation").textContent(), "F\n= ma");
+  assert.equal(await page.locator(".assistant p .katex").count(), 2);
   assert.equal(await page.locator(".status").count(), 0);
 
   // One message with Markdown structure and an inline formula renders through

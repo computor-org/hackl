@@ -8,6 +8,8 @@ interface ChatAssets {
   codiconStyle: vscode.Uri;
   chatScript: vscode.Uri;
   chatStyle: vscode.Uri;
+  markdownScript: vscode.Uri;
+  markdownStyle: vscode.Uri;
 }
 
 export function renderChatHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
@@ -27,6 +29,7 @@ export function renderChatHtml(webview: vscode.Webview, extensionUri: vscode.Uri
   <link rel="stylesheet" href="${assets.codiconStyle}">
   <link rel="stylesheet" href="${assets.katexStyle}">
   <link rel="stylesheet" href="${assets.chatStyle}">
+  <link rel="stylesheet" href="${assets.markdownStyle}">
 </head>
 <body>
   <div class="shell">
@@ -106,6 +109,7 @@ export function renderChatHtml(webview: vscode.Webview, extensionUri: vscode.Uri
   </div>
   <script nonce="${nonce}" src="${assets.markdownItScript}"></script>
   <script nonce="${nonce}" src="${assets.katexScript}"></script>
+  <script nonce="${nonce}" src="${assets.markdownScript}"></script>
   <script nonce="${nonce}" src="${assets.chatScript}"></script>
 </body>
 </html>`;
@@ -119,6 +123,8 @@ function getChatAssets(webview: vscode.Webview, extensionUri: vscode.Uri): ChatA
     codiconStyle: webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "media", "vendor", "codicons", "codicon.css")),
     chatScript: webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "media", "chat", "main.js")),
     chatStyle: webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "media", "chat", "main.css")),
+    markdownScript: webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "media", "shared", "markdown.js")),
+    markdownStyle: webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "media", "shared", "markdown.css")),
   };
 }
 

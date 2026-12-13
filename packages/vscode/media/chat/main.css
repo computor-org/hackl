@@ -6,6 +6,18 @@
   --hackl-border: color-mix(in srgb, var(--vscode-foreground) 14%, transparent);
   --hackl-radius: 10px;
   --hackl-radius-sm: 6px;
+  --md-border: var(--hackl-border);
+  --md-code-bg: var(--vscode-textCodeBlock-background, var(--hackl-surface));
+  --md-muted: var(--vscode-descriptionForeground);
+  --md-fg: var(--vscode-foreground);
+  --md-surface: var(--hackl-surface);
+  --md-stripe: color-mix(in srgb, var(--vscode-foreground) 3%, transparent);
+  --md-keyword: var(--vscode-terminal-ansiMagenta, #c586c0);
+  --md-string: var(--vscode-terminal-ansiGreen, #6a9955);
+  --md-number: var(--vscode-terminal-ansiCyan, #4ec9b0);
+  --md-comment: var(--vscode-descriptionForeground, #808080);
+  --md-added: var(--vscode-gitDecoration-addedResourceForeground, #73c991);
+  --md-removed: var(--vscode-gitDecoration-deletedResourceForeground, #f14c4c);
 }
 
 html,

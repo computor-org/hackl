@@ -37,9 +37,9 @@
   const modelMenu = document.getElementById("model-menu");
   const modelLabel = document.getElementById("model-label");
   let backends = null;
-  // html: false is the XSS contract for every innerHTML = md.render(...) sink below.
-  // Do not enable html or switch sinks to direct string assignment.
-  const md = window.markdownit({ html: false, linkify: true, breaks: false });
+  // The shared markdown module (web/markdown.js) keeps html off, the XSS
+  // contract for every innerHTML = renderMarkdown(...) sink below.
+  const renderMarkdown = window.renderMarkdown;
   // A review answer carries its machine-readable findings in a fenced block that
   // is shown as the annotation card, so the raw JSON never reaches the thread.
   const ANNOTATION_FENCE_RE = /```hackl-annotations[^\n]*\n?[\s\S]*?(?:```[^\n]*\n?|$)/g;
@@ -55,7 +55,6 @@
   const pendingQueue = [];
   const annotationContextPrompt = "Address the attached annotation comments.";
 
-  installMath(md);
   autoResize();
   updateEmptyState();
   vscode.postMessage({ type: "ready" });
@@ -776,7 +775,7 @@
     label.textContent = role;
     body.className = "body";
     if (markdown) {
-      body.innerHTML = md.render(text || "");
+      body.innerHTML = renderMarkdown(text);
     } else {
       body.textContent = text || "";
     }
@@ -861,7 +860,7 @@
     entry.answer = answer || "";
     entry.reasoningText.textContent = entry.reasoning;
     entry.reasoningElement.hidden = !entry.reasoning;
-    entry.body.innerHTML = md.render(hideAnnotationBlocks(entry.answer));
+    entry.body.innerHTML = renderMarkdown(hideAnnotationBlocks(entry.answer));
   }
 
   function hideAnnotationBlocks(text) {
@@ -946,67 +945,5 @@
     isBusy = busy;
     clear.disabled = busy;
     updateSendState();
-  }
-
-  function installMath(markdown) {
-    markdown.inline.ruler.before("escape", "math_inline", mathInline);
-    markdown.block.ruler.before("fence", "math_block", mathBlock, { alt: ["paragraph", "reference", "blockquote"] });
-    markdown.renderer.rules.math_inline = (tokens, idx) => renderMath(tokens[idx].content, false);
-    markdown.renderer.rules.math_block = (tokens, idx) => renderMath(tokens[idx].content, true);
-  }
-
-  function mathInline(state, silent) {
-    if (state.src.charCodeAt(state.pos) !== 0x24) return false;
-    const start = state.pos + 1;
-    const end = state.src.indexOf("$", start);
-    if (end < 0 || end === start) return false;
-    if (!silent) {
-      const token = state.push("math_inline", "math", 0);
-      token.content = state.src.slice(start, end);
-    }
-    state.pos = end + 1;
-    return true;
-  }
-
-  function mathBlock(state, startLine, endLine, silent) {
-    let position = state.bMarks[startLine] + state.tShift[startLine];
-    let maximum = state.eMarks[startLine];
-    if (state.src.slice(position, position + 2) !== "$$") return false;
-    let firstLine = state.src.slice(position + 2, maximum);
-    if (firstLine.trim().endsWith("$$")) {
-      firstLine = firstLine.trim().slice(0, -2);
-      return pushMathBlock(state, startLine, startLine + 1, firstLine, silent);
-    }
-    const lines = [firstLine];
-    for (let nextLine = startLine + 1; nextLine < endLine; nextLine++) {
-      position = state.bMarks[nextLine] + state.tShift[nextLine];
-      maximum = state.eMarks[nextLine];
-      const line = state.src.slice(position, maximum);
-      if (line.trim() === "$$") {
-        return pushMathBlock(state, startLine, nextLine + 1, lines.join("\\n"), silent);
-      }
-      lines.push(line);
-    }
-    return false;
-  }
-
-  function pushMathBlock(state, startLine, nextLine, content, silent) {
-    if (!silent) {
-      const token = state.push("math_block", "math", 0);
-      token.block = true;
-      token.content = content.trim();
-      token.map = [startLine, nextLine];
-    }
-    state.line = nextLine;
-    return true;
-  }
-
-  function renderMath(source, displayMode) {
-    return window.katex.renderToString(source, {
-      displayMode,
-      throwOnError: false,
-      strict: false,
-      trust: false
-    });
   }
 }());

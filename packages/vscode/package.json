@@ -657,10 +657,10 @@
     ]
   },
   "scripts": {
-    "compile": "tsc -p ./",
-    "build": "tsc -p ./",
+    "compile": "node scripts/copy-shared.mjs && tsc -p ./",
+    "build": "node scripts/copy-shared.mjs && tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "bundle": "node esbuild.mjs",
+    "bundle": "node scripts/copy-shared.mjs && node esbuild.mjs",
     "sync:vendor": "node scripts/sync-vendor.mjs",
     "test": "npm run compile && node --test tests/*.test.cjs tests/**/*.test.cjs",
     "test:ui": "npm run compile && node scripts/run-webview-ui-smoke.mjs",

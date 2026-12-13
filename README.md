@@ -189,7 +189,8 @@ or `HACKL_TOOL_CALLS=text` forces the text protocol.
 ## Web UI
 
 `hackl serve` runs the agent behind a loopback WebSocket and serves the web
-UI, with Markdown and LaTeX rendering and image attachments:
+UI, with Markdown and LaTeX rendering, highlighted code with a copy button and
+image attachments:
 
 ```bash
 hackl serve --open

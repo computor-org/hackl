@@ -1,0 +1,50 @@
+/* Rendered answers in the web UI and the VS Code chat. Each host sets the
+   --md-* colors from its theme; the fallbacks suit a dark background. */
+.code-block {
+  margin: 8px 0;
+  border: 1px solid var(--md-border, #3c3c3c);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--md-code-bg, #1b1b1b);
+}
+.code-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 22px;
+  padding: 1px 4px 1px 10px;
+  font-size: 11px;
+  color: var(--md-muted, #9aa0a6);
+  border-bottom: 1px solid var(--md-border, #3c3c3c);
+}
+.code-copy {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 0 6px;
+  cursor: pointer;
+}
+.code-copy:hover, .code-copy:focus-visible { border-color: var(--md-border, #3c3c3c); color: var(--md-fg, inherit); }
+.code-block pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 8px 10px;
+  overflow-x: auto;
+  background: transparent;
+  white-space: pre;
+}
+.hl-kw { color: var(--md-keyword, #c586c0); }
+.hl-str { color: var(--md-string, #ce9178); }
+.hl-num { color: var(--md-number, #b5cea8); }
+.hl-com { color: var(--md-comment, #6a9955); font-style: italic; }
+.hl-add { color: var(--md-added, #73c991); }
+.hl-del { color: var(--md-removed, #f14c4c); }
+.table-wrap { overflow-x: auto; margin: 6px 0; }
+.table-wrap table { border-collapse: collapse; }
+.table-wrap th, .table-wrap td { padding: 4px 10px; border: 1px solid var(--md-border, #3c3c3c); text-align: left; vertical-align: top; }
+.table-wrap th { background: var(--md-surface, rgba(255, 255, 255, 0.05)); font-weight: 600; }
+.table-wrap tr:nth-child(even) td { background: var(--md-stripe, rgba(255, 255, 255, 0.02)); }
+.math-block { overflow-x: auto; overflow-y: hidden; margin: 8px 0; }
