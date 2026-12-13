@@ -388,3 +388,25 @@ func TestACallPastItsLimitIsDroppedAndTheModelIsTold(t *testing.T) {
 		t.Fatalf("%+v", told[2:])
 	}
 }
+
+func TestOldToolOutputsAreHiddenInBatches(t *testing.T) {
+	big := "exit 0 (bwrap), 0.0 s, 40 lines of output\n" + strings.Repeat("x", 500)
+	msgs := []chat.Message{{Role: chat.System, Content: "s"}, {Role: chat.User, Content: "u"}}
+	for i := 0; i < 2*keepOutputs-1; i++ {
+		msgs = append(msgs, chat.Message{Role: chat.Tool, Content: big})
+	}
+	hideOldOutputs(msgs)
+	if strings.Contains(msgs[2].Content, "hidden") {
+		t.Fatal("hid outputs before a full batch")
+	}
+	msgs = append(msgs, chat.Message{Role: chat.Tool, Content: big})
+	hideOldOutputs(msgs)
+	for i, m := range msgs[2:] {
+		if hidden := strings.HasSuffix(m.Content, hiddenNote); hidden != (i < keepOutputs) {
+			t.Errorf("output %d hidden=%v", i, hidden)
+		}
+	}
+	if !strings.HasPrefix(msgs[2].Content, "exit 0 (bwrap)") {
+		t.Error(msgs[2].Content)
+	}
+}

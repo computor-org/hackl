@@ -164,6 +164,7 @@ func (l *Loop) Turn(ctx context.Context, msgs []chat.Message) (Answer, error) {
 		}
 		replies := resultMessages(step.calls, results, step.native)
 		msgs = append(msgs, replies...)
+		hideOldOutputs(msgs)
 		transcript = append(transcript, assistant)
 		for _, r := range replies {
 			transcript = append(transcript, forHistory(r))
