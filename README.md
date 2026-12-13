@@ -38,10 +38,30 @@ MCP tools for everyday work outside any course.
 - **VS Code:** install
   [computor-org.hackl](https://marketplace.visualstudio.com/items?itemName=computor-org.hackl).
   The extension carries the `hackl` program for your platform.
-- **CLI, web UI, other editors:** download `hackl-<version>-<os>-<arch>` from
-  [GitHub Releases](https://github.com/computor-org/hackl/releases), rename it
-  to `hackl` (`hackl.exe` on Windows) and put it on `PATH`. It needs nothing
-  else installed.
+- **CLI, web UI, other editors:** on Linux and macOS run
+
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/computor-org/hackl/main/scripts/install.sh | sh
+  ```
+
+  and on Windows, in PowerShell,
+
+  ```powershell
+  irm https://raw.githubusercontent.com/computor-org/hackl/main/scripts/install.ps1 | iex
+  ```
+
+  The script puts the newest stable `hackl` in `~/.local/bin`
+  (`%LOCALAPPDATA%\Programs\hackl` on Windows) after checking it against the
+  release's `SHA256SUMS`. It needs nothing else installed.
+
+  That copy keeps itself current. Once a day it asks GitHub for the newest
+  release, in the background, and the new version takes over at the next
+  start. A pre-release install also follows pre-releases. `hackl update`
+  updates at once, and `HACKL_DISABLE_AUTOUPDATE=1` turns the daily check off.
+  A `hackl` installed any other way, such as a binary from
+  [GitHub Releases](https://github.com/computor-org/hackl/releases) placed
+  elsewhere, is never replaced. The VS Code extension uses its own copy and
+  needs no CLI.
 
 Leave the endpoint empty to use Hackl's managed local engine. See the
 [llama.cpp setup](docs/setup-llamacpp.md) or connect

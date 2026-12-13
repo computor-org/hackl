@@ -11,7 +11,7 @@ import (
 
 // Args are the parsed command line.
 type Args struct {
-	Command                      string // "", review, serve, models, acp, lsp
+	Command                      string // "", review, serve, models, acp, lsp, doctor, update
 	EngineArg                    string
 	ModelsRemove, ModelsInstall  string
 	AllowRemote, Open, AllowYolo bool
@@ -177,7 +177,7 @@ func command(a Args, positional []string) (Args, error) {
 				a.EngineArg = positional[1]
 			}
 			return a, nil
-		case "acp", "lsp", "doctor":
+		case "acp", "lsp", "doctor", "update":
 			a.Command = positional[0]
 			if len(positional) > 1 {
 				return a, argErr("usage: hackl %s", positional[0])
@@ -233,6 +233,11 @@ Local engine (managed llama.cpp, Splash or oMLX, loopback-only):
 Editors:
   hackl acp                       Agent Client Protocol over stdio (Zed, Neovim, VS Code)
   hackl lsp                       Language Server Protocol over stdio: inline completion
+
+Updates:
+  hackl update                    install the newest release now. A hackl installed
+                                  by the install script also checks once a day in
+                                  the background; HACKL_DISABLE_AUTOUPDATE=1 stops it
 
 Options:
   --mode ask|edit|work|agent|yolo  tool permissions (default: agent)
