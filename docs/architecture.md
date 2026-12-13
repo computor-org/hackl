@@ -157,7 +157,9 @@ Current context target kinds are:
 - `commit`
 - `markdown-section`
 
-`replace_text` first looks for the exact text. If that fails, it compares
+`replace_text` matches every hunk against the file as it is, applies them
+all or nothing and refuses overlapping hunks. Hunks that only match one after
+another are applied in that order. Each hunk first looks for the exact text. If that fails, it compares
 whole lines ignoring trailing spaces, then a constant indentation shift (and
 re-indents `new_text`), then curly quotes and dashes, and finally strips
 `read_file` line numbers copied into the hunk. Each step needs a unique match,
