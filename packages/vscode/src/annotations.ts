@@ -4,7 +4,7 @@ import type { DebugLog } from "./debugLog";
 
 // Annotation types are owned by ./shared; re-export for "./annotations"
 // consumers and import the ones used internally below.
-import type { HacklAnnotation, AnnotationSeverity, AnnotationStatus, AnnotationAuthor } from "./shared";
+import type { HacklAnnotation, AnnotationStatus, AnnotationAuthor } from "./shared";
 export type {
   AnnotationSeverity,
   AnnotationStatus,
@@ -401,109 +401,4 @@ function escapeHtml(value: string): string {
 function authorName(author: AnnotationAuthor): string {
   if (author.authorType === "human") return "You";
   return `Hackl · ${author.aiModel ?? "ai"}`;
-}
-
-const ANNOTATION_BLOCK_RE = /```(?:hackl-annotations|hackl-review|review)\s*([\s\S]*?)```/g;
-
-export interface ParsedAnnotations {
-  annotations: Array<Omit<HacklAnnotation, "id" | "status" | "createdAt">>;
-  blocks: number;
-  parseErrors: number;
-  dropped: Array<{ reason: string; raw?: string }>;
-}
-
-export function parseAnnotationsFromAnswer(
-  answer: string,
-  defaultUri?: string,
-  origin?: { aiModel?: string },
-): ParsedAnnotations {
-  const annotations: ParsedAnnotations["annotations"] = [];
-  const dropped: ParsedAnnotations["dropped"] = [];
-  let blocks = 0;
-  let parseErrors = 0;
-  let match: RegExpExecArray | null;
-  ANNOTATION_BLOCK_RE.lastIndex = 0;
-  while ((match = ANNOTATION_BLOCK_RE.exec(answer)) !== null) {
-    blocks += 1;
-    let json: unknown;
-    try {
-      json = parseAnnotationJson(match[1]);
-    } catch {
-      parseErrors += 1;
-      dropped.push({ reason: "invalid-json", raw: match[1].slice(0, 200) });
-      continue;
-    }
-    const items = annotationItems(json);
-    for (const raw of items) {
-      const item = raw as Record<string, unknown>;
-      const uri = typeof item.uri === "string" ? item.uri : defaultUri;
-      if (!uri) { dropped.push({ reason: "missing-uri" }); continue; }
-      const startLine = Number(item.startLine ?? item.start_line ?? item.line);
-      const endLine = Number(item.endLine ?? item.end_line ?? startLine);
-      const severity = normalizeSeverity(item.severity);
-      const message = String(item.message ?? "").trim();
-      if (!message) { dropped.push({ reason: "empty-message" }); continue; }
-      if (!Number.isFinite(startLine) || !Number.isFinite(endLine)) {
-        dropped.push({ reason: "bad-lines" });
-        continue;
-      }
-      if (startLine < 1 || endLine < startLine) {
-        dropped.push({ reason: "bad-range" });
-        continue;
-      }
-      annotations.push({
-        uri,
-        startLine,
-        endLine,
-        severity,
-        message,
-        rationale: typeof item.rationale === "string" ? item.rationale : undefined,
-        authorType: "ai",
-        aiModel: origin?.aiModel,
-      });
-    }
-  }
-  return { annotations, blocks, parseErrors, dropped };
-}
-
-function parseAnnotationJson(raw: string): unknown {
-  const trimmed = raw.trim();
-  const withoutLanguageLine = trimmed.replace(/^(?:json|javascript|js)\s*\r?\n/i, "").trim();
-  const candidates = [trimmed, withoutLanguageLine, extractJsonValue(withoutLanguageLine)]
-    .filter((value, index, values): value is string => Boolean(value) && values.indexOf(value) === index);
-  let lastError: unknown;
-  for (const candidate of candidates) {
-    try {
-      return JSON.parse(candidate);
-    } catch (error) {
-      lastError = error;
-    }
-  }
-  throw lastError;
-}
-
-function extractJsonValue(text: string): string | undefined {
-  const arrayStart = text.indexOf("[");
-  const objectStart = text.indexOf("{");
-  const starts = [arrayStart, objectStart].filter((n) => n >= 0);
-  if (starts.length === 0) return undefined;
-  const start = Math.min(...starts);
-  const end = text[start] === "[" ? text.lastIndexOf("]") : text.lastIndexOf("}");
-  if (end <= start) return undefined;
-  return text.slice(start, end + 1);
-}
-
-function annotationItems(json: unknown): unknown[] {
-  if (Array.isArray(json)) return json;
-  if (json && typeof json === "object") {
-    const wrapped = (json as { annotations?: unknown }).annotations;
-    if (Array.isArray(wrapped)) return wrapped;
-  }
-  return [json];
-}
-
-function normalizeSeverity(value: unknown): AnnotationSeverity {
-  const text = typeof value === "string" ? value.toLowerCase() : "";
-  if (text === "blocking" || text === "warning" || text === "suggestion" || text === "note") return text;
-  return "note";
 }

@@ -2,6 +2,8 @@
 // the tools the model calls, and repeats until the model answers.
 package agent
 
+import "github.com/computor-org/hackl/internal/prompt"
+
 // Event is a serializable turn event. Frontends render it, and the editor
 // protocol forwards it as it is.
 type Event struct {
@@ -28,8 +30,9 @@ type Event struct {
 	CompletionTokens int `json:"completionTokens,omitempty"`
 	CachedTokens     int `json:"cachedTokens,omitempty"`
 	// done
-	Content   string `json:"content,omitempty"`
-	Reasoning string `json:"reasoning,omitempty"`
+	Content     string              `json:"content,omitempty"`
+	Reasoning   string              `json:"reasoning,omitempty"`
+	Annotations *prompt.Annotations `json:"annotations,omitempty"`
 }
 
 // Event types.

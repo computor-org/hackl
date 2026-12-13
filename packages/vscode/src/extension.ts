@@ -15,8 +15,8 @@ import { buildPromptContext, collectEditorContext } from "./context";
 import {
   BackendChoice,
   HacklSessionRecord,
+  PromptAnnotations,
   PromptMode,
-  filterAnnotationsForTargets,
   newHacklSessionId,
   normalizeApproval,
   normalizeBackendChoice,
@@ -36,7 +36,7 @@ import {
   createSourceRangeTarget,
   describeTarget,
 } from "./basket";
-import { HacklAnnotation, AnnotationController, parseAnnotationsFromAnswer } from "./annotations";
+import { HacklAnnotation, AnnotationController } from "./annotations";
 import { buildLastCommitTarget, buildStagedChangesTarget } from "./gitTargets";
 import { handleAnnotationReply, handleDeleteAnnotationThread, handleResolveAnnotationThread } from "./annotationCommands";
 import { agentSettings, readHacklConfig } from "./config";
@@ -567,18 +567,17 @@ function forwardEvent(event: AgentEvent, progress: PromptHandlerArgs["progress"]
   }
 }
 
-// Turns the answer's annotation block into comment threads on the targets.
-function applyAnnotations(content: string, targets: HacklTarget[], model: string): HacklAnnotation[] {
+// Shows the annotations the binary found in the answer as comment threads.
+function applyAnnotations(parsed: PromptAnnotations | undefined, model: string): HacklAnnotation[] {
   if (!annotationController) return [];
-  const parsed = parseAnnotationsFromAnswer(content, defaultUriForAnnotations(targets), { aiModel: model });
-  const valid = filterAnnotationsForTargets(parsed.annotations, targets);
-  const created = annotationController.addBatch(valid.annotations);
-  const dropped = parsed.dropped.length + valid.dropped;
+  const items = (parsed?.items ?? []).map((item) => ({ ...item, authorType: "ai" as const, aiModel: model }));
+  const created = annotationController.addBatch(items);
+  const dropped = parsed?.dropped ?? 0;
   if (created.length > 0) {
     const dropSuffix = dropped > 0 ? ` · ${dropped} dropped` : "";
     vscode.window.setStatusBarMessage(`Hackl: ${created.length} annotation${created.length === 1 ? "" : "s"}${dropSuffix}`, 3000);
     void annotationController.focusThreadReply(created[0].id);
-  } else if (parsed.blocks === 0 || parsed.parseErrors > 0) {
+  } else if (!parsed || parsed.blocks === 0 || parsed.parseErrors > 0) {
     vscode.window.setStatusBarMessage("Hackl could not create annotations. Showing the raw answer.", 5000);
   } else {
     vscode.window.setStatusBarMessage("No annotations created.", 4000);
@@ -626,7 +625,7 @@ async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
   const model = answer.model ?? backend.model ?? "";
   if (answer.endpoint) progress?.({ type: "target", endpoint: answer.endpoint, model });
   const result: ChatAnswer = { content: answer.content, reasoning: answer.reasoning, transcript: answer.transcript };
-  const createdAnnotations = createAnnotations ? applyAnnotations(answer.content, targets, model) : [];
+  const createdAnnotations = createAnnotations ? applyAnnotations(answer.annotations, model) : [];
   if (createdAnnotations.length) result.annotations = createdAnnotations;
   if (createAnnotations && !signal?.aborted) {
     void emitHacklSession({
@@ -683,13 +682,6 @@ async function emitHacklSession(input: {
       4000,
     );
   });
-}
-
-function defaultUriForAnnotations(targets: HacklTarget[]): string | undefined {
-  for (const target of targets) {
-    if (target.kind === "source-range" || target.kind === "markdown-section") return target.uri;
-  }
-  return undefined;
 }
 
 // The binary's form of the endpoint and whether prompts to it leave this

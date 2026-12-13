@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/computor-org/hackl/internal/chat"
+	"github.com/computor-org/hackl/internal/prompt"
 	"github.com/computor-org/hackl/internal/tools"
 )
 
@@ -53,6 +54,8 @@ type Answer struct {
 	// them a later turn sees answers quoting command output but no call, and
 	// the model imitates that by inventing output.
 	Transcript []chat.Message
+	// Annotations are set when the turn asked for them.
+	Annotations *prompt.Annotations
 }
 
 const (

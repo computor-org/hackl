@@ -201,3 +201,29 @@ func TestBlocksCarryTextImagesAndResources(t *testing.T) {
 		t.Error(text, images, extra)
 	}
 }
+
+func TestAReviewReturnsItsValidatedAnnotations(t *testing.T) {
+	answer := "One issue.\n```hackl-annotations\n[{\"uri\":\"file:///w/a.py\",\"startLine\":2,\"severity\":\"warning\",\"message\":\"x\"}," +
+		"{\"uri\":\"file:///w/a.py\",\"startLine\":90,\"message\":\"outside the target\"}]\n```"
+	c, id := start(t, &scripted{answers: []chat.Completion{{Content: answer}}}, "once")
+	var res struct {
+		Meta struct {
+			Hackl struct {
+				Annotations struct {
+					Items []struct {
+						StartLine int    `json:"startLine"`
+						TargetID  string `json:"targetId"`
+					} `json:"items"`
+					Dropped int `json:"dropped"`
+				} `json:"annotations"`
+			} `json:"hackl"`
+		} `json:"_meta"`
+	}
+	targets := []any{map[string]any{"id": "t1", "kind": "source-range", "uri": "file:///w/a.py", "startLine": 1, "endLine": 3}}
+	err := c.conn.Call(context.Background(), "session/prompt", map[string]any{"sessionId": id, "prompt": []any{map[string]any{"type": "text", "text": "review"}},
+		"_meta": map[string]any{"hackl": map[string]any{"mode": "ask", "targets": targets, "createAnnotations": true}}}, &res)
+	got := res.Meta.Hackl.Annotations
+	if err != nil || len(got.Items) != 1 || got.Items[0].TargetID != "t1" || got.Items[0].StartLine != 2 || got.Dropped != 1 {
+		t.Errorf("%+v %v", got, err)
+	}
+}

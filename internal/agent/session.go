@@ -119,7 +119,11 @@ func (s *Session) Turn(ctx context.Context, in TurnInput, emit func(Event)) (Ans
 		}
 		return a, err
 	}
-	emit(Event{Type: EvDone, Content: a.Content, Reasoning: a.Reasoning})
+	if in.CreateAnnotations {
+		ann := prompt.ParseAnnotations(a.Content, in.Targets)
+		a.Annotations = &ann
+	}
+	emit(Event{Type: EvDone, Content: a.Content, Reasoning: a.Reasoning, Annotations: a.Annotations})
 	return a, nil
 }
 

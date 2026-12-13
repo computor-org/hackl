@@ -258,21 +258,26 @@ func fileURIs(root string, files []string) string {
 	}
 	var parts []string
 	for _, f := range files[:min(20, len(files))] {
-		abs := f
-		if !filepath.IsAbs(f) {
-			abs = filepath.Join(root, f)
-		}
-		u := url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}
-		if !strings.HasPrefix(u.Path, "/") {
-			u.Path = "/" + u.Path
-		}
-		parts = append(parts, f+" uri="+u.String())
+		parts = append(parts, f+" uri="+fileURI(root, f))
 	}
 	suffix := ""
 	if len(files) > 20 {
 		suffix = ", ..."
 	}
 	return " fileUris=[" + strings.Join(parts, ", ") + suffix + "]"
+}
+
+// fileURI is the file URI of a path relative to root, as editors write it.
+func fileURI(root, file string) string {
+	abs := file
+	if !filepath.IsAbs(file) {
+		abs = filepath.Join(root, file)
+	}
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}
+	if !strings.HasPrefix(u.Path, "/") {
+		u.Path = "/" + u.Path
+	}
+	return u.String()
 }
 
 // Input is everything a turn's first request is built from.

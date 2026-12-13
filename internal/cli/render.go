@@ -7,11 +7,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 
 	"github.com/computor-org/hackl/internal/agent"
+	"github.com/computor-org/hackl/internal/prompt"
 	"github.com/computor-org/hackl/internal/term"
 )
 
@@ -72,8 +72,6 @@ func visible(text string) int {
 	return len(text)
 }
 
-var annotationBlock = regexp.MustCompile("```hackl-annotations\\s*([\\s\\S]*?)```")
-
 // filePath turns a file URI into a local path; on Windows the URI path
 // carries the drive letter after a slash (file:///D:/w/a.go).
 func filePath(uri string) string {
@@ -88,23 +86,21 @@ func filePath(uri string) string {
 	return filepath.FromSlash(p)
 }
 
-// annotationLines renders an answer's annotation block as file:line lines.
-func annotationLines(answer, cwd string) []string {
-	m := annotationBlock.FindStringSubmatch(answer)
-	if m == nil {
+// annotationLines renders an answer's annotations as file:line lines, nil
+// when it has no annotation block. A block that is not JSON shows as it is.
+func annotationLines(answer string, ann *prompt.Annotations, cwd string) []string {
+	if ann == nil {
+		parsed := prompt.ParseAnnotations(answer, nil)
+		ann = &parsed
+	}
+	if ann.Blocks == 0 {
 		return nil
 	}
-	var notes []struct {
-		URI       string `json:"uri"`
-		StartLine int    `json:"startLine"`
-		Severity  string `json:"severity"`
-		Message   string `json:"message"`
+	if len(ann.Items) == 0 && ann.ParseErrors > 0 {
+		return []string{strings.TrimSpace(answer[visible(answer):])}
 	}
-	if json.Unmarshal([]byte(m[1]), &notes) != nil {
-		return []string{strings.TrimSpace(m[1])}
-	}
-	var out []string
-	for _, n := range notes {
+	out := []string{}
+	for _, n := range ann.Items {
 		path := filePath(n.URI)
 		if rel, err := filepath.Rel(cwd, path); err == nil && !strings.HasPrefix(rel, "..") {
 			path = rel
@@ -165,7 +161,7 @@ func (r *Renderer) Handle(e agent.Event) {
 			text = e.Content
 		}
 		cwd, _ := os.Getwd()
-		notes := annotationLines(text, cwd)
+		notes := annotationLines(text, e.Annotations, cwd)
 		rest := text[r.printed:]
 		if notes != nil {
 			rest = strings.TrimSpace(text[r.printed:visible(text)])

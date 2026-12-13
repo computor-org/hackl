@@ -1,6 +1,4 @@
 import type * as vscodeTypes from "vscode";
-import * as path from "node:path";
-import { pathToFileURL } from "node:url";
 import { getVscode } from "./vscodeShim";
 
 type Listener<T> = (value: T) => void;
@@ -32,7 +30,6 @@ import type {
   MarkdownSectionTarget,
   StagedChangesTarget,
   CommitTarget,
-  AnnotationLineRange,
 } from "./shared";
 export type {
   BaseTarget,
@@ -42,7 +39,6 @@ export type {
   CommitTarget,
   HacklTarget,
   BasketSnapshot,
-  AnnotationLineRange,
 } from "./shared";
 
 const MAX_TEXT_CHARS = 4000;
@@ -258,7 +254,7 @@ export function createStagedChangesTarget(args: {
   diff: string;
 }): StagedChangesTarget {
   const { diff, truncated } = truncateDiff(args.diff);
-  const metadata = diffTargetMetadata(args.workspaceRoot, diff, args.revealFiles);
+  const metadata = args.revealFiles ? { revealFiles: args.revealFiles } : undefined;
   return {
     id: newId("staged"),
     addedAt: Date.now(),
@@ -309,7 +305,7 @@ export function createCommitTarget(args: {
   diff: string;
 }): CommitTarget {
   const { diff, truncated } = truncateDiff(args.diff);
-  const metadata = diffTargetMetadata(args.workspaceRoot, diff, args.revealFiles);
+  const metadata = args.revealFiles ? { revealFiles: args.revealFiles } : undefined;
   return {
     id: newId("commit"),
     addedAt: Date.now(),
@@ -322,44 +318,6 @@ export function createCommitTarget(args: {
     diffTruncated: truncated,
     metadata,
   };
-}
-
-function diffTargetMetadata(
-  workspaceRoot: string,
-  diff: string,
-  revealFiles?: string[],
-): Record<string, unknown> | undefined {
-  const annotationLineRanges = annotationLineRangesFromDiff(workspaceRoot, diff);
-  if (!revealFiles && annotationLineRanges.length === 0) return undefined;
-  return {
-    ...(revealFiles ? { revealFiles } : {}),
-    ...(annotationLineRanges.length > 0 ? { annotationLineRanges } : {}),
-  };
-}
-
-export function annotationLineRangesFromDiff(workspaceRoot: string, diff: string): AnnotationLineRange[] {
-  const ranges: AnnotationLineRange[] = [];
-  let uri: string | undefined;
-  for (const line of diff.split(/\r?\n/)) {
-    if (line.startsWith("+++ ")) {
-      const file = line.slice(4).trim();
-      uri = file === "/dev/null" ? undefined : diffFileUri(workspaceRoot, file);
-      continue;
-    }
-    if (!uri || !line.startsWith("@@ ")) continue;
-    const match = /\+(\d+)(?:,(\d+))?/.exec(line);
-    if (!match) continue;
-    const startLine = Number(match[1]);
-    const count = Number(match[2] ?? "1");
-    if (!Number.isFinite(startLine) || !Number.isFinite(count) || count < 1) continue;
-    ranges.push({ uri, startLine, endLine: startLine + count - 1 });
-  }
-  return ranges;
-}
-
-function diffFileUri(workspaceRoot: string, file: string): string {
-  const withoutPrefix = file.replace(/^[ab]\//, "");
-  return pathToFileURL(path.resolve(workspaceRoot, withoutPrefix)).toString();
 }
 
 export function describeTarget(target: HacklTarget): string {
