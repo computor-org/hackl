@@ -27,7 +27,7 @@ export interface ConversationMessage {
 }
 
 // A user message that is not a tool result starts a new turn.
-export function isTurnStart(message: ConversationMessage): boolean {
+function isTurnStart(message: ConversationMessage): boolean {
   return message.role === "user" && !message.content.startsWith("HACKL_TOOL_RESULT");
 }
 
@@ -168,8 +168,7 @@ export type AnnotationStatus = "open" | "resolved" | "dismissed";
 
 export interface HacklAnnotation {
   id: string;
-  // Creation-time hint only. Re-resolve from basket via resolveTargetIdFor when needed;
-  // do not trust this field after the basket has changed.
+  // Creation-time hint only: the basket may have changed since.
   targetId?: string;
   uri: string;
   startLine: number;
@@ -184,27 +183,6 @@ export interface HacklAnnotation {
 }
 
 export type AnnotationAuthor = Pick<HacklAnnotation, "authorType" | "aiModel">;
-
-// --- MCP configuration (opencode-shaped discriminated union) ---
-
-export interface McpLocalConfig {
-  type: "local";
-  command: string[];
-  environment?: Record<string, string>;
-  enabled?: boolean;
-  timeout?: number;
-}
-
-export interface McpRemoteConfig {
-  type: "remote";
-  url: string;
-  headers?: Record<string, string>;
-  oauth?: { clientId?: string; clientSecret?: string; scope?: string } | false;
-  enabled?: boolean;
-  timeout?: number;
-}
-
-export type McpServerConfig = McpLocalConfig | McpRemoteConfig;
 
 // --- Resolved configuration shared by all frontends ---
 
@@ -226,25 +204,15 @@ export interface AutocompleteConfig {
 export interface HacklConfig {
   endpoint: string;
   endpointConfigured: boolean;
-  apiKey: string;
   model: string;
   maxToolFileChars: number;
-  maxToolCalls: number;
-  maxContextTokens: number;
-  maxContextTokensConfigured: boolean;
   enableThinking: boolean;
-  reasoningBudget: number;
-  reasoningEffort: string;
   debug: boolean;
   persistSessions: boolean;
   codexEnabled: boolean;
   codexCommand: string;
   codexModel: string;
   autocomplete: AutocompleteConfig;
-  // Passed to the binary as they are; it validates them.
-  mcp: Record<string, unknown>;
-  sandbox: Record<string, unknown>;
-  privatePaths: string[];
 }
 
 
@@ -252,31 +220,6 @@ export interface TargetRevealLocation {
   uri: string;
   startLine?: number;
   endLine?: number;
-}
-
-export function resolveTargetIdFor(
-  loc: { uri: string; startLine: number; endLine: number },
-  targets: readonly HacklTarget[],
-): string | undefined {
-  for (const t of targets) {
-    if ((t.kind === "source-range" || t.kind === "markdown-section")
-      && t.uri === loc.uri
-      && t.startLine <= loc.startLine
-      && t.endLine >= loc.endLine) {
-      return t.id;
-    }
-  }
-  for (const t of targets) {
-    if ((t.kind === "source-range" || t.kind === "markdown-section") && t.uri === loc.uri) {
-      return t.id;
-    }
-  }
-  for (const t of targets) {
-    if ((t.kind === "staged-changes" || t.kind === "commit") && validDiffTargetLocation(loc, t)) {
-      return t.id;
-    }
-  }
-  return undefined;
 }
 
 export function filterAnnotationsForTargets<T extends { uri: string; startLine: number; endLine: number }>(

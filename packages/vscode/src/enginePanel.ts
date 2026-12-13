@@ -31,10 +31,6 @@ export async function deactivateEngine(): Promise<void> {
   controller = undefined;
 }
 
-export async function ensureEngineReady(): Promise<void> {
-  await controller?.ensure();
-}
-
 // The managed llama.cpp or oMLX server, held through the hackl binary: its
 // ACP process takes a lease on the shared engine for this window.
 class EngineController {
@@ -80,10 +76,6 @@ class EngineController {
     if (!this.leased) return;
     this.leased = false;
     await this.agent.call("_hackl/engine/release").catch(() => undefined);
-  }
-
-  async ensure(): Promise<void> {
-    await this.reconcile();
   }
 
   private async toggle(): Promise<void> {

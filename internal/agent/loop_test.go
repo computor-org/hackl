@@ -323,6 +323,26 @@ func TestSessionEditsFilesAndRefusesEditsInAskMode(t *testing.T) {
 	}
 }
 
+func TestTheSessionSettingBoundsATurnWithoutItsOwnBound(t *testing.T) {
+	ws := t.TempDir()
+	os.WriteFile(filepath.Join(ws, "a"), []byte("x\n"), 0o644)
+	b := &script{answers: []chat.Completion{
+		native(call("1", "read_file", `{"path":"a"}`)),
+		native(call("2", "read_file", `{"path":"a"}`)),
+		{Content: "done"},
+	}}
+	s := &Session{Backend: b, Root: ws, Settings: Settings{Native: true, ContextTokens: 32768, MaxToolCalls: 1}}
+	ran := 0
+	s.Turn(context.Background(), TurnInput{Prompt: "read a", Mode: prompt.Ask}, func(e Event) {
+		if e.Type == EvToolResult {
+			ran++
+		}
+	})
+	if ran != 1 {
+		t.Errorf("%d tool calls ran, want 1", ran)
+	}
+}
+
 func TestSessionRefusesPrivateWorkspacesForRemoteModels(t *testing.T) {
 	ws := t.TempDir()
 	b := &script{}

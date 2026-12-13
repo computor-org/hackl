@@ -41,10 +41,10 @@ import {
 import { HacklAnnotation, AnnotationController, parseAnnotationsFromAnswer } from "./annotations";
 import { buildLastCommitTarget, buildStagedChangesTarget } from "./gitTargets";
 import { handleAnnotationReply, handleDeleteAnnotationThread, handleResolveAnnotationThread } from "./annotationCommands";
-import { readHacklConfig, hasUserConfigured } from "./config";
+import { agentSettings, readHacklConfig } from "./config";
 import { resolveReviewTargets } from "./reviewTargets";
 import { registerAutocomplete } from "./autocomplete";
-import { deactivateEngine, ensureEngineReady, onEngineStatusChange, registerEngine } from "./enginePanel";
+import { deactivateEngine, onEngineStatusChange, registerEngine } from "./enginePanel";
 import { clearTrustedEndpoints, isEndpointTrusted, trustEndpoint } from "./endpointTrust";
 import { classifyHacklConfigurationChange } from "./configurationChange";
 import { chatViewContainer, supportsSecondarySidebar } from "./viewLocation";
@@ -78,26 +78,6 @@ interface ProbeResult {
 
 function detectCodex(command: string): Promise<CodexDetection | undefined> {
   return agent?.call<CodexDetection>("_hackl/codex/detect", { command }).catch(() => undefined) ?? Promise.resolve(undefined);
-}
-
-// Settings the binary takes from this editor instead of ~/.config/hackl.
-function agentSettings(): Record<string, unknown> {
-  const cfg = readHacklConfig();
-  const settings: Record<string, unknown> = {
-    maxToolFileChars: cfg.maxToolFileChars,
-    maxToolCalls: cfg.maxToolCalls,
-    enableThinking: cfg.enableThinking,
-    reasoningBudget: cfg.reasoningBudget,
-    reasoningEffort: cfg.reasoningEffort,
-    codexCommand: cfg.codexCommand,
-    sandbox: cfg.sandbox,
-    mcp: cfg.mcp,
-  };
-  if (cfg.endpointConfigured) settings.endpoint = cfg.endpoint;
-  if (cfg.model) settings.model = cfg.model;
-  if (hasUserConfigured(vscode.workspace.getConfiguration("hackl").inspect<number>("maxContextTokens"))) settings.maxContextTokens = cfg.maxContextTokens;
-  if (cfg.privatePaths.length) settings.privatePaths = cfg.privatePaths;
-  return settings;
 }
 
 const API_KEY_SECRET = "hackl.apiKey";
@@ -171,9 +151,10 @@ export function activate(context: vscode.ExtensionContext): HacklApi {
   const output = vscode.window.createOutputChannel("Hackl");
   agent = new HacklAgent({
     extensionPath: context.extensionPath,
+    version: String(context.extension.packageJSON?.version ?? ""),
     binaryPath: () => vscode.workspace.getConfiguration("hackl").get<string>("binaryPath"),
     apiKey: readApiKey,
-    settings: agentSettings,
+    settings: () => agentSettings(vscode.workspace.getConfiguration("hackl")),
     log: (text) => output.appendLine(text),
   });
   context.subscriptions.push(output, agent, context.secrets.onDidChange((event) => {
@@ -244,7 +225,7 @@ export function activate(context: vscode.ExtensionContext): HacklApi {
         false,
       );
     }),
-    ...connectionCommands(context, chatViewProvider),
+    ...connectionCommands(chatViewProvider),
     ...registerContextCommands(basketService, annotationController, chatViewProvider, activationDebug),
     vscode.commands.registerCommand("hackl.reviewStagedChanges", async () => {
       await vscode.commands.executeCommand("hackl.chat");
@@ -271,7 +252,7 @@ export function activate(context: vscode.ExtensionContext): HacklApi {
 }
 
 // Commands for the backend connection, keys, MCP servers and diagnostics.
-function connectionCommands(context: vscode.ExtensionContext, chatViewProvider: ChatViewProvider): vscode.Disposable[] {
+function connectionCommands(chatViewProvider: ChatViewProvider): vscode.Disposable[] {
   return [
     vscode.commands.registerCommand("hackl.codexLogin", () => {
       const terminal = vscode.window.createTerminal({ name: "codex login" });
@@ -323,11 +304,6 @@ function connectionCommands(context: vscode.ExtensionContext, chatViewProvider: 
       await vscode.commands.executeCommand("workbench.action.toggleCommenting");
       await vscode.commands.executeCommand("workbench.action.toggleCommenting");
       vscode.window.setStatusBarMessage("Hackl: refreshed annotation ranges; see Hackl Debug output.", 4000);
-    }),
-    vscode.commands.registerCommand("hackl.openSetupDoc", async (which: "lmstudio" | "llamacpp" | "ollama") => {
-      const file = `setup-${which}.md`;
-      const uri = vscode.Uri.joinPath(context.extensionUri, "docs", file);
-      await vscode.commands.executeCommand("markdown.showPreview", uri);
     }),
   ];
 }
@@ -643,7 +619,6 @@ async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
     targets,
     createAnnotations,
     images: options.images,
-    maxToolCalls: cfg.maxToolCalls,
     backend,
     onEvent: (event) => forwardEvent(event, progress),
     requestApproval: (request) => requestApproval(request),

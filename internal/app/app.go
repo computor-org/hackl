@@ -115,7 +115,7 @@ func Open(ctx context.Context, o Options) (*App, error) {
 		manager.ConnectAll(ctx, servers, Version)
 	}
 	sess := &agent.Session{Backend: backend, Root: o.Cwd, MCP: manager, Ask: o.Ask, Audit: o.Audit,
-		Settings: agent.Settings{MaxFileChars: s.MaxToolFileChars, ContextTokens: contextTokens, Sandbox: sb,
+		Settings: agent.Settings{MaxFileChars: s.MaxToolFileChars, MaxToolCalls: s.MaxToolCalls, ContextTokens: contextTokens, Sandbox: sb,
 			Remote: remote, PrivatePaths: s.PrivatePaths, Vision: vision, Native: native}}
 	return &App{Session: sess, Endpoint: endpoint, Model: model, MCP: manager}, nil
 }

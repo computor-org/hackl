@@ -59,7 +59,7 @@ export function truncate(text: string, max = MAX_TEXT_CHARS): { text: string; tr
   return { text: text.slice(0, max), truncated: true };
 }
 
-export function truncateDiff(diff: string): { diff: string; truncated: boolean } {
+function truncateDiff(diff: string): { diff: string; truncated: boolean } {
   if (diff.length <= MAX_DIFF_CHARS) return { diff, truncated: false };
   return { diff: diff.slice(0, MAX_DIFF_CHARS), truncated: true };
 }

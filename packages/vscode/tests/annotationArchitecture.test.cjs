@@ -8,18 +8,7 @@ const path = require("node:path");
 const { BasketService } = require("../dist/basket.js");
 const { parseAnnotationsFromAnswer } = require("../dist/annotations.js");
 const { newHacklSessionId, persistHacklSession } = require("../dist/shared.js");
-const { filterAnnotationsForTargets, resolveTargetIdFor, targetRevealLocation } = require("../dist/shared.js");
-
-test("resolveTargetIdFor prefers an enclosing range, falls back to same uri", () => {
-  const targets = [
-    { id: "t-a", kind: "source-range", uri: "file:///x.ts", startLine: 1, endLine: 5 },
-    { id: "t-b", kind: "source-range", uri: "file:///x.ts", startLine: 10, endLine: 20 },
-    { id: "t-c", kind: "source-range", uri: "file:///y.ts", startLine: 1, endLine: 100 },
-  ];
-  assert.equal(resolveTargetIdFor({ uri: "file:///x.ts", startLine: 12, endLine: 18 }, targets), "t-b");
-  assert.equal(resolveTargetIdFor({ uri: "file:///x.ts", startLine: 30, endLine: 32 }, targets), "t-a");
-  assert.equal(resolveTargetIdFor({ uri: "file:///z.ts", startLine: 1, endLine: 1 }, targets), undefined);
-});
+const { filterAnnotationsForTargets, targetRevealLocation } = require("../dist/shared.js");
 
 test("targetRevealLocation opens source ranges and revealable staged files", () => {
   assert.deepEqual(

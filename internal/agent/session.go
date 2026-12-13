@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -24,7 +25,9 @@ const DefaultMaxToolCalls = 128
 
 // Settings are a session's fixed parameters.
 type Settings struct {
-	MaxFileChars  int
+	MaxFileChars int
+	// MaxToolCalls bounds a turn that names no bound itself.
+	MaxToolCalls  int
 	ContextTokens int
 	Sandbox       sandbox.Config
 	// Remote is set when prompts leave this machine (Codex, a hosted API);
@@ -104,10 +107,7 @@ func (s *Session) Turn(ctx context.Context, in TurnInput, emit func(Event)) (Ans
 	tokens := EstimateTokens(msgs)
 	emit(Event{Type: EvTokenBudget, InputTokens: tokens, MaxContextTokens: s.Settings.ContextTokens})
 	emit(Event{Type: EvPhase, Text: fmt.Sprintf("Prompt ready · ~%d / %d tokens", tokens, s.Settings.ContextTokens)})
-	maxCalls := in.MaxToolCalls
-	if maxCalls <= 0 {
-		maxCalls = DefaultMaxToolCalls
-	}
+	maxCalls := cmp.Or(max(in.MaxToolCalls, 0), max(s.Settings.MaxToolCalls, 0), DefaultMaxToolCalls)
 	specs := append(tools.Specs(t.perm.Edits, t.perm.Commands, t.perm.Yolo, len(t.skills) > 0), s.MCP.Specs()...)
 	loop := &Loop{Backend: s.Backend, Native: s.Settings.Native, Specs: specs, Known: t.known, Run: t.run, MaxToolCalls: maxCalls,
 		ContextTokens: s.Settings.ContextTokens, Emit: emit, TextSystem: textSystem,

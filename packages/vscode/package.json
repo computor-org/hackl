@@ -625,14 +625,13 @@
               "markdown": "media/setup-tutorial.md"
             },
             "completionEvents": [
-              "onCommand:hackl.toggleEngine",
-              "onCommand:hackl.openSetupDoc"
+              "onCommand:hackl.toggleEngine"
             ]
           },
           {
             "id": "hackl.walkthrough.setEndpoint",
             "title": "Or use your server",
-            "description": "For LM Studio, Ollama, manual llama.cpp, or a gateway, set the endpoint and choose its model.\n\n[Configure endpoint + model](command:hackl.configureConnection) · [LM Studio](command:hackl.openSetupDoc?%5B%22lmstudio%22%5D) · [Ollama](command:hackl.openSetupDoc?%5B%22ollama%22%5D)",
+            "description": "For LM Studio, Ollama, manual llama.cpp, or a gateway, set the endpoint and choose its model.\n\n[Configure endpoint + model](command:hackl.configureConnection) · [LM Studio](https://github.com/computor-org/hackl/blob/main/docs/setup-lmstudio.md) · [Ollama](https://github.com/computor-org/hackl/blob/main/docs/setup-ollama.md)",
             "media": {
               "markdown": "media/setup-tutorial.md"
             },

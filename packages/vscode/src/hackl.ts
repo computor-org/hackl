@@ -34,7 +34,6 @@ export interface PromptRequest {
   targets: HacklTarget[];
   createAnnotations: boolean;
   images?: string[];
-  maxToolCalls: number;
   backend?: { kind: "local" | "codex"; model?: string };
   onEvent: (event: AgentEvent) => void;
   requestApproval: (prompt: ApprovalPrompt) => Promise<ApprovalAnswer>;
@@ -56,6 +55,7 @@ interface Turn {
 
 export interface AgentOptions {
   extensionPath: string;
+  version: string;
   binaryPath: () => string | undefined;
   apiKey: () => Promise<string | undefined>;
   // Editor settings that override ~/.config/hackl/config.json.
@@ -112,7 +112,7 @@ export class HacklAgent implements vscode.Disposable {
     await rpc.request("initialize", {
       protocolVersion: 1,
       clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: false },
-      clientInfo: { name: "hackl-vscode", version: "0.9" },
+      clientInfo: { name: "hackl-vscode", version: this.options.version },
     });
     this.rpc = rpc;
     return rpc;
@@ -156,7 +156,6 @@ export class HacklAgent implements vscode.Disposable {
             context: request.context,
             targets: request.targets,
             createAnnotations: request.createAnnotations,
-            maxToolCalls: request.maxToolCalls,
             backend: request.backend,
           },
         },
