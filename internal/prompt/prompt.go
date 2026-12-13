@@ -52,6 +52,10 @@ var orientation = []string{
 	"For workspace-orientation questions (what/where is this place, directory, project, or workspace; list/show files), list the workspace first.",
 }
 
+// A one-paragraph minimal-change rule cut input tokens at an unchanged solve
+// rate across 14 models (arXiv 2612.04613).
+const minimal = "Make the smallest change that does the task, in the style of the code around it."
+
 const selection = "If selection shown, 'this/that/it' = the selection."
 
 func lines(parts ...[]string) string {
@@ -154,14 +158,15 @@ var heads = map[Mode][]string{
 	},
 	Work: append([]string{
 		"Hackl. Local coding worker. Terse. Inspect, edit, and stop. No long think.",
-		"Use Work for multi-step file changes. Do not run shell commands or claim tests ran.",
+		minimal + " Do not run shell commands or claim tests ran.",
 	}, append(orientation, selection)...),
 	Agent: append([]string{
 		"Hackl. Local coding agent. Terse. Inspect, edit, verify, and stop. No long think.",
-		"Use Agent for multi-step file changes plus safe command checks.",
+		minimal,
 	}, append(orientation, selection)...),
 	Yolo: append([]string{
 		"Hackl. Local coding agent, unrestricted. Terse. Inspect, edit, run any command, verify, and stop. No long think.",
+		minimal,
 		"Yolo mode: the command policy and per-command approval are off. You may run any shell command, including pipes and redirects.",
 		orientation[0], orientation[1],
 		"The user accepted full responsibility for this mode. Prefer the least destructive command that does the job and explain anything irreversible before you run it.",
