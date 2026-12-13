@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import type { HacklConfig } from "./shared";
 export type { HacklConfig, AutocompleteConfig } from "./shared";
 
-export function multiLineSetting(value: unknown): "auto" | "always" | "off" {
+function multiLineSetting(value: unknown): "auto" | "always" | "off" {
   if (value === true) return "always";
   if (value === false) return "off";
   return value === "always" || value === "off" ? value : "auto";
@@ -10,11 +10,7 @@ export function multiLineSetting(value: unknown): "auto" | "always" | "off" {
 
 const DEFAULTS = {
   maxToolFileChars: 12000,
-  maxToolCalls: 128,
-  maxContextTokens: 131072,
   enableThinking: true,
-  reasoningBudget: -1,
-  reasoningEffort: "medium",
   debug: false,
   persistSessions: true,
   codexEnabled: true,
@@ -54,17 +50,9 @@ export function readHacklConfig(): HacklConfig {
   return {
     endpoint: (c.get<string>("endpoint", "") || "").trim(),
     endpointConfigured: hasUserConfigured(c.inspect<string>("endpoint")),
-    // API keys live in VS Code SecretStorage, never in settings.json. The
-    // extension injects the key when it builds the backend; see readApiKey().
-    apiKey: "",
     model: (c.get<string>("model", "") || "").trim(),
     maxToolFileChars: c.get<number>("maxToolFileChars", DEFAULTS.maxToolFileChars),
-    maxToolCalls: c.get<number>("maxToolCalls", DEFAULTS.maxToolCalls),
-    maxContextTokens: c.get<number>("maxContextTokens", DEFAULTS.maxContextTokens),
-    maxContextTokensConfigured: hasUserConfigured(c.inspect<number>("maxContextTokens")),
     enableThinking: c.get<boolean>("enableThinking", DEFAULTS.enableThinking),
-    reasoningBudget: c.get<number>("reasoningBudget", DEFAULTS.reasoningBudget),
-    reasoningEffort: c.get<string>("reasoningEffort", DEFAULTS.reasoningEffort),
     debug: c.get<boolean>("debug", DEFAULTS.debug),
     persistSessions: c.get<boolean>("persistSessions", DEFAULTS.persistSessions),
     codexEnabled: c.get<boolean>("codex.enabled", DEFAULTS.codexEnabled),
@@ -83,10 +71,38 @@ export function readHacklConfig(): HacklConfig {
       contextFiles: Math.max(0, Math.min(10, c.get<number>("autocomplete.contextFiles", DEFAULTS.autocompleteContextFiles))),
       disabledLanguages: stringList(c.get<unknown>("autocomplete.disabledLanguages", DEFAULTS.autocompleteDisabledLanguages)),
     },
-    mcp: c.get<Record<string, unknown>>("mcp", {}) ?? {},
-    sandbox: readSandbox(c),
-    privatePaths: stringList(c.inspect<string[]>("privatePaths")?.globalValue),
   };
+}
+
+// Settings the binary takes from this editor instead of ~/.config/hackl.
+// Only values the user set go: a default sent along would override the
+// config file.
+const AGENT_SETTINGS: Record<string, string> = {
+  endpoint: "endpoint",
+  model: "model",
+  maxToolFileChars: "maxToolFileChars",
+  maxToolCalls: "maxToolCalls",
+  maxContextTokens: "maxContextTokens",
+  enableThinking: "enableThinking",
+  reasoningBudget: "reasoningBudget",
+  reasoningEffort: "reasoningEffort",
+  codexCommand: "codex.command",
+};
+
+export function agentSettings(c: vscode.WorkspaceConfiguration): Record<string, unknown> {
+  const settings: Record<string, unknown> = {};
+  for (const [key, setting] of Object.entries(AGENT_SETTINGS)) {
+    if (!hasUserConfigured(c.inspect(setting))) continue;
+    const value = c.get<unknown>(setting);
+    settings[key] = typeof value === "string" ? value.trim() : value;
+  }
+  const sandbox = readSandbox(c);
+  if (Object.keys(sandbox).length) settings.sandbox = sandbox;
+  const mcp = c.get<Record<string, unknown>>("mcp", {}) ?? {};
+  if (Object.keys(mcp).length) settings.mcp = mcp;
+  const privatePaths = stringList(c.inspect<string[]>("privatePaths")?.globalValue);
+  if (privatePaths.length) settings.privatePaths = privatePaths;
+  return settings;
 }
 
 // Only the user's own settings count: an opened folder must not switch its own
