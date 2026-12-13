@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.0
+
+- The terminal shows answers formatted: headings, bold, lists, quotes and links in color, tables fitted to the window, highlighted code, and LaTeX as Unicode with fractions, sums and matrices laid out over several lines. Piped output, `--json` and `NO_COLOR` keep the raw text.
+- The web UI and the VS Code chat highlight code, add a copy button to each code block, render `\(…\)` and `\[…\]` math, and leave prices such as `$5 and $10` as text. Multi-line `$$` formulas in the chat no longer break.
+- The agent spends fewer tokens on long tasks: old tool output inside a turn shrinks to its first line, the prompt asks for the smallest change and the cheapest check of every case the task names, and commands are known to start in the workspace.
+- `replace_text` matches every edit against the file as the model read it, and refuses overlapping edits.
+- VS Code settings you never set no longer override `~/.config/hackl/config.json`.
+- VS Code chats are kept and saved by the binary in the CLI's session format, so `hackl --resume` sees them, and a chat continues after a settings change restarts the binary. With `persistSessions` on, all chats are saved, not only reviews.
+- The VS Code extension takes review annotations, git targets, the review prompt, endpoint checks, approvals, backends and model labels from the binary instead of computing them itself. A trusted remote endpoint saved without `/v1` asks for trust once more.
+- The walkthrough links to the LM Studio and Ollama guides work again.
+
 ## 0.9.6
 
 - Inside the sandbox, Agent mode runs every command without asking, including here-documents, variables and `$(...)`. Only git commands that change history still ask, because `/undo` restores files but not history.
