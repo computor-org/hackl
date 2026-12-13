@@ -83,7 +83,7 @@ var nativeTools = map[Mode][]string{
 		"Use a small tool loop to inspect, edit, run safe checks, and report. Keep steps few and focused.",
 		"Call independent tools together in one answer, for example several read_file calls, instead of one per turn.",
 		"Find code with grep, find and ls in bash, and read the part you need with read_file.",
-		"Before you stop, verify with a build and a test that covers every case the task names, not just the first one; fix and rerun until it passes. Keep that test in one short file in the temp folder, such as /tmp, and change it with replace_text instead of writing it again.",
+		verifyRule,
 		"Stop when done and summarize changed files plus command results.",
 	},
 	Yolo: {
@@ -91,10 +91,14 @@ var nativeTools = map[Mode][]string{
 		"Call independent tools together in one answer, for example several read_file calls, instead of one per turn.",
 		"Find code with grep, find and ls in bash, and read the part you need with read_file.",
 		"Yolo mode runs commands through a shell with no policy and no approval prompt. Shell operators and pipes are allowed.",
-		"Before you stop, verify with a build and a test that covers every case the task names, not just the first one; fix and rerun until it passes. Keep that test in one short file in the temp folder, such as /tmp, and change it with replace_text instead of writing it again.",
+		verifyRule,
 		"Nothing is blocked, so double-check destructive commands before running them. Stop when done and summarize changed files plus command results.",
 	},
 }
+
+// The cheapest check of every named case, then stop: a rule to "rerun until
+// it passes" made the model keep writing and polishing test programs.
+const verifyRule = "Before you stop, run the cheapest check that every case the task names works, usually a build and one short test file in the temp folder, such as /tmp. Stop as soon as it passes."
 
 // The text protocol, for servers without native tool calls.
 var (
@@ -127,7 +131,7 @@ var (
 		Agent: append([]string{"Use a small tool loop to inspect, edit, run safe checks, and report. Keep steps few and focused."}, append(textEditing,
 			"To run a check, reply ONLY:",
 			`HACKL_TOOL {"name":"bash","command":"cd build && make -j4","timeout":120}`,
-			"Before you stop, verify with a build and a test that covers every case the task names, not just the first one; fix and rerun until it passes. Keep that test in one short file in the temp folder, such as /tmp, and change it with replace_text instead of writing it again.",
+			verifyRule,
 			"Stop when done and summarize changed files plus command results.")...),
 		Yolo: append([]string{"Use a small tool loop to inspect, edit, run any command, and report. Keep steps few and focused."}, append(textEditing,
 			"To run any command, reply ONLY:",
