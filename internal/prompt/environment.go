@@ -59,7 +59,7 @@ func sandboxSummary(sb sandbox.Config) string {
 		if !sb.Network {
 			network = "no network"
 		}
-		return "sandboxed (" + string(mode) + "): writes only in the workspace and temp folders, .git/hooks and credentials such as ~/.ssh blocked, " + network
+		return "sandboxed (" + string(mode) + "): commands write only in the workspace and temp folders, file tools only in the workspace, .git/hooks and credentials such as ~/.ssh blocked, " + network
 	}
 }
 

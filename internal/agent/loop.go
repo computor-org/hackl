@@ -333,7 +333,15 @@ func (s step) answer(last *lastResult) Answer {
 
 func (s step) assistantMessage() chat.Message {
 	if s.native {
-		return chat.Message{Role: chat.Assistant, Content: s.content, ToolCalls: s.nativeCalls, Reasoning: s.reasoning}
+		// A call cut off mid-JSON goes back as {}: servers such as llama.cpp
+		// refuse every later request that carries it.
+		calls := append([]chat.ToolCall(nil), s.nativeCalls...)
+		for i, c := range calls {
+			if strings.TrimSpace(c.Arguments) != "" && !json.Valid([]byte(c.Arguments)) {
+				calls[i].Arguments = "{}"
+			}
+		}
+		return chat.Message{Role: chat.Assistant, Content: s.content, ToolCalls: calls, Reasoning: s.reasoning}
 	}
 	return chat.Message{Role: chat.Assistant, Content: s.content, Reasoning: s.reasoning}
 }
