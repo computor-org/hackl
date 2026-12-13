@@ -13,7 +13,6 @@ import (
 	"github.com/computor-org/hackl/internal/acp"
 	"github.com/computor-org/hackl/internal/app"
 	"github.com/computor-org/hackl/internal/chat"
-	"github.com/computor-org/hackl/internal/codex"
 	"github.com/computor-org/hackl/internal/config"
 	"github.com/computor-org/hackl/internal/engine"
 	"github.com/computor-org/hackl/internal/fim"
@@ -77,8 +76,8 @@ func ACP(a Args) (int, error) {
 // backend picker and the MCP status.
 func editorMethods(ctx context.Context, method string, params json.RawMessage, notify func(string, any)) (any, bool, error) {
 	var p struct {
-		Alias, Key, Value, Command, Endpoint, APIKey string
-		Cwd, Kind, Rev                               string
+		Alias, Key, Value, Endpoint, APIKey string
+		Cwd, Kind, Rev                      string
 	}
 	json.Unmarshal(params, &p)
 	m := &engine.Manager{}
@@ -124,8 +123,6 @@ func editorMethods(ctx context.Context, method string, params json.RawMessage, n
 			editorLease = nil
 		}
 		return map[string]any{}, true, nil
-	case "_hackl/codex/detect":
-		return codex.Detect(p.Command), true, nil
 	case "_hackl/servers/probe":
 		candidates := engine.Candidates()
 		if p.Endpoint != "" {
@@ -134,6 +131,10 @@ func editorMethods(ctx context.Context, method string, params json.RawMessage, n
 		return engine.ProbeAll(ctx, candidates, p.APIKey), true, nil
 	case "_hackl/servers/models":
 		return engine.ListModels(ctx, p.Endpoint, p.APIKey), true, nil
+	case "_hackl/backends":
+		var r backendsRequest
+		json.Unmarshal(params, &r)
+		return backends(ctx, r), true, nil
 	case "_hackl/targets":
 		t, err := gitTarget(p.Cwd, p.Kind, p.Rev)
 		if err != nil {

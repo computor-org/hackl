@@ -1,19 +1,9 @@
 (function () {
   const vscode = acquireVsCodeApi();
 
-  // Mirror of src/modelLabel.ts: compact a model id for display only.
-  function shortModelLabel(id) {
-    if (!id) return id;
-    const noVendor = id.includes("/") ? id.slice(id.lastIndexOf("/") + 1) : id;
-    const noCtx = noVendor.split("@")[0];
-    const colon = noCtx.indexOf(":");
-    if (colon === -1) return noCtx;
-    const name = noCtx.slice(0, colon);
-    const params = noCtx.slice(colon + 1);
-    const hasDescriptor = name.split("-").slice(1).some((seg) => /[a-zA-Z]/.test(seg));
-    if (hasDescriptor) return name;
-    const size = params.split("-").find((seg) => /^\d+(\.\d+)?b$/i.test(seg));
-    return size ? name + ":" + size : name;
+  // The binary sends short display labels of the model ids it lists.
+  function labelOf(id) {
+    return (backends && backends.labels && backends.labels[id]) || id;
   }
   const form = document.getElementById("form");
   const prompt = document.getElementById("prompt");
@@ -252,7 +242,7 @@
         ? backends.local.models
         : [backends.local.model || ""];
       for (const model of models) {
-        addOption(model ? shortModelLabel(model) : "Auto", "local", model || "", true, model || backends.local.endpoint || "");
+        addOption(model ? labelOf(model) : "Auto", "local", model || "", true, model || backends.local.endpoint || "");
       }
     } else {
       addOption("Not reachable", "local", "", false, "Start a local server first.");
@@ -260,7 +250,7 @@
     addHeader("Codex");
     if (backends.codex && backends.codex.available && !backends.codex.needsLogin) {
       for (const model of backends.codex.models) {
-        addOption(shortModelLabel(model), "codex", model, true, "codex app-server");
+        addOption(labelOf(model), "codex", model, true, "codex app-server");
       }
     } else if (backends.codex && backends.codex.available && backends.codex.needsLogin) {
       addOption("Run codex login", "codex", "", false, "Run `codex login` in a terminal to enable.");
@@ -274,9 +264,9 @@
     if (!modelLabel || !backends) return;
     const c = backends.current || {};
     if (c.kind === "codex") {
-      modelLabel.textContent = "Codex · " + shortModelLabel(c.model || "");
+      modelLabel.textContent = "Codex · " + labelOf(c.model || "");
     } else if (c.kind === "local" && backends.local && backends.local.model) {
-      modelLabel.textContent = shortModelLabel(backends.local.model);
+      modelLabel.textContent = labelOf(backends.local.model);
     } else {
       modelLabel.textContent = "Local";
     }
