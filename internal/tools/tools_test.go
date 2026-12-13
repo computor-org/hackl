@@ -107,22 +107,29 @@ func TestScratchFilesGoToTheTempFolder(t *testing.T) {
 	}
 }
 
-func TestCreateFileWritesNewFilesAndOverwritesOnlySmallOnes(t *testing.T) {
-	w := workspace(t, map[string]string{"old.py": "a\n"})
+func TestCreateFileRewritesSmallFilesAndItsOwn(t *testing.T) {
+	big := strings.Repeat("x\n", edit.MaxOverwriteLines+1)
+	w := workspace(t, map[string]string{"old.py": "a\n", "big.py": big})
 	if r := w.CreateFile(context.Background(), CreateFileRequest{Path: "pkg/new.py", Content: "  x = 1\n\n"}); !r.OK {
 		t.Fatal(r)
 	}
 	if got, _ := os.ReadFile(filepath.Join(w.Root, "pkg/new.py")); string(got) != "  x = 1\n\n" {
 		t.Errorf("%q", got)
 	}
-	if r := w.CreateFile(context.Background(), CreateFileRequest{Path: "old.py", Content: "b\n"}); r.OK || !strings.Contains(r.Content, `"overwrite":true`) {
+	if r := w.CreateFile(context.Background(), CreateFileRequest{Path: "old.py", Content: "b\n"}); !r.OK || r.Content != "Rewrote old.py." {
 		t.Error(r)
 	}
-	if r := w.CreateFile(context.Background(), CreateFileRequest{Path: "old.py", Content: "b\n", Overwrite: true}); !r.OK || r.Content != "Rewrote old.py." {
-		t.Error(r)
-	}
-	if r := w.CreateFile(context.Background(), CreateFileRequest{Path: "old.py", Content: "# ... rest unchanged\n", Overwrite: true}); r.OK {
+	if r := w.CreateFile(context.Background(), CreateFileRequest{Path: "old.py", Content: "# ... rest unchanged\n"}); r.OK {
 		t.Error("elided rewrite accepted")
+	}
+	if r := w.CreateFile(context.Background(), CreateFileRequest{Path: "big.py", Content: "y\n"}); r.OK {
+		t.Error("large file it did not write was rewritten")
+	}
+	if r := w.CreateFile(context.Background(), CreateFileRequest{Path: "pkg/gen.py", Content: big}); !r.OK {
+		t.Fatal(r)
+	}
+	if r := w.CreateFile(context.Background(), CreateFileRequest{Path: "pkg/gen.py", Content: big + "y\n"}); !r.OK {
+		t.Error("large file it wrote itself refused:", r)
 	}
 }
 

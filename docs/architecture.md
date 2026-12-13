@@ -161,8 +161,9 @@ whole lines ignoring trailing spaces, then a constant indentation shift (and
 re-indents `new_text`), then curly quotes and dashes, and finally strips
 `read_file` line numbers copied into the hunk. Each step needs a unique match,
 and the result names the step used. A miss quotes the closest file lines.
-`create_file` with `"overwrite": true` rewrites an existing file of at most 400
-lines, unless the content elides code.
+`create_file` also rewrites an existing file of at most 400 lines, or of any
+length when `create_file` wrote it in this session, unless the content elides
+code.
 
 Tool paths are constrained to real workspace paths after symlink resolution.
 File reads and searches skip binary files and files over the tool size limit.

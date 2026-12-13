@@ -95,17 +95,20 @@ func TestSummaryNamesFuzzyHunks(t *testing.T) {
 }
 
 func TestOverwriteRefusesLargeFilesAndElision(t *testing.T) {
-	if OverwriteRefusal("a", "x\n", "y\n") != "" {
+	if OverwriteRefusal("a", "x\n", "y\n", false) != "" {
 		t.Error("small file refused")
 	}
-	if OverwriteRefusal("a", "x\n", "y\n// ... existing code\n") == "" {
+	if OverwriteRefusal("a", "x\n", "y\n// ... existing code\n", true) == "" {
 		t.Error("elision accepted")
 	}
 	big := make([]byte, MaxOverwriteLines+1)
 	for i := range big {
 		big[i] = '\n'
 	}
-	if OverwriteRefusal("a", string(big), "y") == "" {
+	if OverwriteRefusal("a", string(big), "y", false) == "" {
 		t.Error("large file accepted")
+	}
+	if OverwriteRefusal("a", string(big), "y", true) != "" {
+		t.Error("own large file refused")
 	}
 }
