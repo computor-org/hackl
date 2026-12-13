@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -361,14 +362,16 @@ func (s *Server) update(sessionID string, u map[string]any) {
 }
 
 // hacklPrompt is what an editor that keeps the conversation itself sends
-// with a prompt: the history, its own context, basket and backend.
+// with a prompt: the history, its open files, basket and backend.
 type hacklPrompt struct {
-	Mode              string          `json:"mode"`
-	History           []chat.Message  `json:"history"`
-	Context           string          `json:"context"`
-	Targets           []prompt.Target `json:"targets"`
-	CreateAnnotations bool            `json:"createAnnotations"`
-	MaxToolCalls      int             `json:"maxToolCalls"`
+	Mode    string         `json:"mode"`
+	History []chat.Message `json:"history"`
+	Context string         `json:"context"`
+	// Editor lists the open files; the binary words them for the model.
+	Editor            []prompt.EditorDocument `json:"editor"`
+	Targets           []prompt.Target         `json:"targets"`
+	CreateAnnotations bool                    `json:"createAnnotations"`
+	MaxToolCalls      int                     `json:"maxToolCalls"`
 	Backend           *struct {
 		Kind  string `json:"kind"`
 		Model string `json:"model"`
@@ -391,6 +394,12 @@ func (s *Server) prompt(ctx context.Context, params json.RawMessage) (any, error
 		return nil, bad("unknown session")
 	}
 	text, images, extra := blocks(p.Prompt, ss.app.Session.Root)
+	own := p.Meta.Hackl
+	var asked hacklPrompt
+	if own != nil {
+		asked = *own
+	}
+	text = prompt.TurnPrompt(text, asked.CreateAnnotations, asked.Targets)
 	if strings.TrimSpace(text) == "" && len(images) == 0 {
 		return nil, bad("empty prompt")
 	}
@@ -409,7 +418,6 @@ func (s *Server) prompt(ctx context.Context, params json.RawMessage) (any, error
 		ss.mu.Unlock()
 		cancel()
 	}()
-	own := p.Meta.Hackl
 	if own != nil {
 		if err := s.adopt(ctx, ss, own, &in); err != nil {
 			return nil, err
@@ -428,7 +436,7 @@ func (s *Server) prompt(ctx context.Context, params json.RawMessage) (any, error
 		ss.history = append(ss.history, chat.Message{Role: chat.Assistant, Content: ans.Content})
 		ss.mu.Unlock()
 	}
-	result := map[string]any{"content": ans.Content, "reasoning": ans.Reasoning, "transcript": ans.Transcript, "model": ss.app.Model, "endpoint": ss.app.Endpoint}
+	result := map[string]any{"prompt": text, "content": ans.Content, "reasoning": ans.Reasoning, "transcript": ans.Transcript, "model": ss.app.Model, "endpoint": ss.app.Endpoint}
 	if ans.Annotations != nil {
 		result["annotations"] = ans.Annotations
 	}
@@ -442,7 +450,9 @@ func (s *Server) adopt(ctx context.Context, ss *session, own *hacklPrompt, in *a
 	if own.Mode != "" {
 		in.Mode = prompt.ParseMode(own.Mode)
 	}
-	in.Context = strings.TrimSpace(own.Context + "\n\n" + in.Context)
+	editor := prompt.EditorContext(own.Editor, ss.app.Session.Settings.MaxFileChars)
+	parts := slices.DeleteFunc([]string{editor, strings.TrimSpace(own.Context), in.Context}, func(s string) bool { return s == "" })
+	in.Context = strings.Join(parts, "\n\n")
 	b := own.Backend
 	if b == nil || ((b.Kind == "codex") == ss.open.Codex && b.Model == ss.open.Model) {
 		return nil

@@ -15,12 +15,14 @@ import (
 	"github.com/computor-org/hackl/internal/app"
 	"github.com/computor-org/hackl/internal/chat"
 	"github.com/computor-org/hackl/internal/jsonrpc"
+	"github.com/computor-org/hackl/internal/prompt"
 )
 
 type scripted struct {
-	mu      sync.Mutex
-	answers []chat.Completion
-	block   chan struct{}
+	mu       sync.Mutex
+	answers  []chat.Completion
+	block    chan struct{}
+	requests [][]chat.Message
 }
 
 func (s *scripted) Complete(ctx context.Context, msgs []chat.Message, o chat.Options) (chat.Completion, error) {
@@ -33,6 +35,7 @@ func (s *scripted) Complete(ctx context.Context, msgs []chat.Message, o chat.Opt
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.requests = append(s.requests, msgs)
 	if len(s.answers) == 0 {
 		return chat.Completion{Content: "done"}, nil
 	}
@@ -225,5 +228,27 @@ func TestAReviewReturnsItsValidatedAnnotations(t *testing.T) {
 	got := res.Meta.Hackl.Annotations
 	if err != nil || len(got.Items) != 1 || got.Items[0].TargetID != "t1" || got.Items[0].StartLine != 2 || got.Dropped != 1 {
 		t.Errorf("%+v %v", got, err)
+	}
+}
+
+func TestReviewAndEditorFilesAreWordedByTheBinary(t *testing.T) {
+	b := &scripted{}
+	c, id := start(t, b, "once")
+	editor := []any{map[string]any{"path": "a.py", "languageId": "python", "isActive": true, "cursorLine": 1, "cursorCharacter": 2}}
+	var res struct {
+		Meta struct {
+			Hackl struct {
+				Prompt string `json:"prompt"`
+			} `json:"hackl"`
+		} `json:"_meta"`
+	}
+	err := c.conn.Call(context.Background(), "session/prompt", map[string]any{"sessionId": id, "prompt": []any{map[string]any{"type": "text", "text": "/review"}},
+		"_meta": map[string]any{"hackl": map[string]any{"mode": "ask", "editor": editor}}}, &res)
+	if err != nil || res.Meta.Hackl.Prompt != prompt.Review("") {
+		t.Fatal(res, err)
+	}
+	user := b.requests[0][len(b.requests[0])-1].Content
+	if !strings.Contains(user, "- a.py [active python] cur 1:2") || !strings.HasSuffix(user, prompt.Review("")) {
+		t.Errorf("%q", user)
 	}
 }

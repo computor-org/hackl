@@ -1,13 +1,12 @@
 import * as vscode from "vscode";
 import { BasketService, HacklTarget, createCurrentFileTarget } from "./basket";
-import { buildStagedChangesTarget } from "./gitTargets";
 
 export type ReviewTargetsResult = HacklTarget[] | { error: string };
 type StagedTargetBuilder = () => Promise<HacklTarget | { error: string }>;
 
 export async function resolveReviewTargets(
   basketService: BasketService,
-  stagedTargetBuilder: StagedTargetBuilder = buildStagedChangesTarget,
+  stagedTargetBuilder: StagedTargetBuilder,
 ): Promise<ReviewTargetsResult> {
   const targets: HacklTarget[] = [];
   const staged = await stagedTargetBuilder();

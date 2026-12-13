@@ -182,7 +182,6 @@ export interface HacklConfig {
   endpoint: string;
   endpointConfigured: boolean;
   model: string;
-  maxToolFileChars: number;
   enableThinking: boolean;
   debug: boolean;
   persistSessions: boolean;

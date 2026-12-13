@@ -11,7 +11,7 @@ import {
   PromptHandlerArgs,
 } from "./chatSession";
 import { ChatViewProvider } from "./chatView";
-import { buildPromptContext, collectEditorContext } from "./context";
+import { collectEditorContext } from "./context";
 import {
   BackendChoice,
   HacklSessionRecord,
@@ -37,7 +37,7 @@ import {
   describeTarget,
 } from "./basket";
 import { HacklAnnotation, AnnotationController } from "./annotations";
-import { buildLastCommitTarget, buildStagedChangesTarget } from "./gitTargets";
+import { gitTargets } from "./gitTargets";
 import { handleAnnotationReply, handleDeleteAnnotationThread, handleResolveAnnotationThread } from "./annotationCommands";
 import { agentSettings, readHacklConfig } from "./config";
 import { resolveReviewTargets } from "./reviewTargets";
@@ -169,13 +169,14 @@ export function activate(context: vscode.ExtensionContext): HacklApi {
   annotationController.setDebugLog(activationDebug);
   sessionFinishedEmitter = new vscode.EventEmitter<HacklSessionRecord>();
   const basketBridge = makeBasketBridge(basketService);
+  const git = gitTargets((method, params) => agent ? agent.call(method, params) : Promise.reject(new Error("Hackl is not running.")));
 
   const chatViewProvider = new ChatViewProvider(
     context,
     answerPrompt,
     currentChatState,
     basketBridge,
-    () => resolveReviewTargets(basketService!),
+    () => resolveReviewTargets(basketService!, git.staged),
     async (root) => agent ? agent.undo(root) : { ok: false, message: "Hackl is not running." },
   );
   onEngineStatusChange(() => void chatViewProvider.postState());
@@ -224,7 +225,7 @@ export function activate(context: vscode.ExtensionContext): HacklApi {
       );
     }),
     ...connectionCommands(chatViewProvider),
-    ...registerContextCommands(basketService, annotationController, chatViewProvider, activationDebug),
+    ...registerContextCommands(basketService, annotationController, chatViewProvider, activationDebug, git),
     vscode.commands.registerCommand("hackl.reviewStagedChanges", async () => {
       await vscode.commands.executeCommand("hackl.chat");
       // The command's intent is the review itself, so submit it the way Enter
@@ -612,7 +613,7 @@ async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
     prompt,
     mode,
     history,
-    context: buildPromptContext(collectEditorContext(), { maxToolFileChars: cfg.maxToolFileChars }),
+    editor: collectEditorContext(),
     targets,
     createAnnotations,
     images: options.images,
@@ -624,7 +625,7 @@ async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
   debug?.("prompt.answer", answer);
   const model = answer.model ?? backend.model ?? "";
   if (answer.endpoint) progress?.({ type: "target", endpoint: answer.endpoint, model });
-  const result: ChatAnswer = { content: answer.content, reasoning: answer.reasoning, transcript: answer.transcript };
+  const result: ChatAnswer = { prompt: answer.prompt, content: answer.content, reasoning: answer.reasoning, transcript: answer.transcript };
   const createdAnnotations = createAnnotations ? applyAnnotations(answer.annotations, model) : [];
   if (createdAnnotations.length) result.annotations = createdAnnotations;
   if (createAnnotations && !signal?.aborted) {

@@ -266,10 +266,7 @@ func reviewPrompt(a Args, p string) string {
 	if a.Command != "review" {
 		return p
 	}
-	if p != "" {
-		return "Review the changes. " + p
-	}
-	return "Review the changes for bugs, regressions, and risky edits. Anchor each finding to a file and line."
+	return prompt.Review(p)
 }
 
 // pickSession lists the folder's sessions for a bare --resume and returns nil.

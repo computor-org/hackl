@@ -37,7 +37,6 @@ export function readHacklConfig(): HacklConfig {
     endpoint: (c.get<string>("endpoint", "") || "").trim(),
     endpointConfigured: hasUserConfigured(c.inspect<string>("endpoint")),
     model: (c.get<string>("model", "") || "").trim(),
-    maxToolFileChars: get<number>("maxToolFileChars"),
     enableThinking: get<boolean>("enableThinking"),
     debug: get<boolean>("debug"),
     persistSessions: get<boolean>("persistSessions"),

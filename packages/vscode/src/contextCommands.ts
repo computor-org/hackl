@@ -10,7 +10,7 @@ import {
 } from "./basket";
 import type { AnnotationController } from "./annotations";
 import { targetRevealLocation } from "./shared";
-import { buildLastCommitTarget, buildStagedChangesTarget } from "./gitTargets";
+import type { GitTargets } from "./gitTargets";
 import { handleAnnotationReply, handleDeleteAnnotationThread, handleResolveAnnotationThread } from "./annotationCommands";
 import type { createDebugLog } from "./debugLog";
 
@@ -21,6 +21,7 @@ export function registerContextCommands(
   annotations: AnnotationController,
   view: ChatViewProvider,
   debug: ReturnType<typeof createDebugLog> | undefined,
+  git: GitTargets,
 ): vscode.Disposable[] {
   return [
     vscode.commands.registerCommand("hackl.attachContext", async () => {
@@ -91,7 +92,7 @@ export function registerContextCommands(
       basket.clear();
     }),
     vscode.commands.registerCommand("hackl.addStagedChangesToContext", async () => {
-      const result = await buildStagedChangesTarget();
+      const result = await git.staged();
       if ("error" in result) {
         vscode.window.showWarningMessage(`Hackl: ${result.error}`);
         return;
@@ -99,7 +100,7 @@ export function registerContextCommands(
       addAndReveal(basket, result, view);
     }),
     vscode.commands.registerCommand("hackl.addLastCommitToContext", async () => {
-      const result = await buildLastCommitTarget();
+      const result = await git.lastCommit();
       if ("error" in result) {
         vscode.window.showWarningMessage(`Hackl: ${result.error}`);
         return;

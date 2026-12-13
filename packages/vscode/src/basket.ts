@@ -42,7 +42,6 @@ export type {
 } from "./shared";
 
 const MAX_TEXT_CHARS = 4000;
-const MAX_DIFF_CHARS = 12000;
 
 let counter = 0;
 function newId(prefix: string): string {
@@ -53,11 +52,6 @@ function newId(prefix: string): string {
 export function truncate(text: string, max = MAX_TEXT_CHARS): { text: string; truncated: boolean } {
   if (text.length <= max) return { text, truncated: false };
   return { text: text.slice(0, max), truncated: true };
-}
-
-function truncateDiff(diff: string): { diff: string; truncated: boolean } {
-  if (diff.length <= MAX_DIFF_CHARS) return { diff, truncated: false };
-  return { diff: diff.slice(0, MAX_DIFF_CHARS), truncated: true };
 }
 
 export class BasketService {
@@ -247,26 +241,6 @@ function findMarkdownSection(document: vscodeTypes.TextDocument, cursorLine: num
   return { startLine: startHeading.line, endLine, headingPath };
 }
 
-export function createStagedChangesTarget(args: {
-  workspaceRoot: string;
-  files: string[];
-  revealFiles?: string[];
-  diff: string;
-}): StagedChangesTarget {
-  const { diff, truncated } = truncateDiff(args.diff);
-  const metadata = args.revealFiles ? { revealFiles: args.revealFiles } : undefined;
-  return {
-    id: newId("staged"),
-    addedAt: Date.now(),
-    kind: "staged-changes",
-    workspaceRoot: args.workspaceRoot,
-    files: args.files,
-    diff,
-    diffTruncated: truncated,
-    metadata,
-  };
-}
-
 export function createAnnotationNoteTarget(args: {
   uri: string;
   languageId: string;
@@ -293,30 +267,6 @@ export function createAnnotationNoteTarget(args: {
     text,
     truncated,
     metadata: { note: args.note, threadKey: args.threadKey },
-  };
-}
-
-export function createCommitTarget(args: {
-  workspaceRoot: string;
-  sha: string;
-  subject: string;
-  files: string[];
-  revealFiles?: string[];
-  diff: string;
-}): CommitTarget {
-  const { diff, truncated } = truncateDiff(args.diff);
-  const metadata = args.revealFiles ? { revealFiles: args.revealFiles } : undefined;
-  return {
-    id: newId("commit"),
-    addedAt: Date.now(),
-    kind: "commit",
-    workspaceRoot: args.workspaceRoot,
-    sha: args.sha,
-    subject: args.subject,
-    files: args.files,
-    diff,
-    diffTruncated: truncated,
-    metadata,
   };
 }
 

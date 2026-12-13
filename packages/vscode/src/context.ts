@@ -10,7 +10,6 @@ export interface ContextDocument {
   cursorCharacter?: number;
   selection?: ContextSelection;
   selectionText?: string;
-  selectionTruncated?: boolean;
 }
 
 export interface ContextSelection {
@@ -18,21 +17,6 @@ export interface ContextSelection {
   startCharacter: number;
   endLine: number;
   endCharacter: number;
-}
-
-export interface ContextOptions {
-  maxToolFileChars: number;
-  maxSelectionChars?: number;
-}
-
-const DEFAULT_SELECTION_CHARS = 4000;
-
-export function buildPromptContext(documents: ContextDocument[], options: ContextOptions): string {
-  if (documents.length === 0) {
-    return "";
-  }
-  const sections = documents.map((document) => formatDocumentContext(document, options));
-  return [`ctx (read_file max ${options.maxToolFileChars} chars):`, ...sections].join("\n");
 }
 
 export function collectEditorContext(): ContextDocument[] {
@@ -86,17 +70,8 @@ function toContextDocument(
     endCharacter: editor.selection.end.character + 1,
   } : undefined;
 
-  let selectionText: string | undefined;
-  let selectionTruncated = false;
-  if (hasSelection) {
-    const raw = editor.document.getText(editor.selection);
-    if (raw.length > DEFAULT_SELECTION_CHARS) {
-      selectionText = raw.slice(0, DEFAULT_SELECTION_CHARS);
-      selectionTruncated = true;
-    } else {
-      selectionText = raw;
-    }
-  }
+  // The binary cuts long selections when it words the context.
+  const selectionText = hasSelection ? editor.document.getText(editor.selection) : undefined;
 
   return {
     fileName: editor.document.fileName,
@@ -107,35 +82,7 @@ function toContextDocument(
     cursorCharacter: editor.selection.active.character + 1,
     selection,
     selectionText,
-    selectionTruncated: selectionTruncated || undefined,
   };
-}
-
-function formatDocumentContext(document: ContextDocument, options: ContextOptions): string {
-  const state = document.isActive ? "active" : "open";
-  const cursor = document.cursorLine === undefined
-    ? ""
-    : ` cur ${document.cursorLine}:${document.cursorCharacter}`;
-  const selection = document.selection ? ` sel ${formatSelection(document.selection)}` : "";
-  const header = `- ${document.path} [${state} ${document.languageId}]${cursor}${selection}`;
-  const cap = options.maxSelectionChars ?? DEFAULT_SELECTION_CHARS;
-  if (!document.selectionText) {
-    return header;
-  }
-  const text = document.selectionText.length > cap
-    ? document.selectionText.slice(0, cap)
-    : document.selectionText;
-  const truncated = document.selectionTruncated || document.selectionText.length > cap;
-  const fence = "```" + (document.languageId || "");
-  const suffix = truncated ? "\n...(selection truncated)" : "";
-  return `${header}\nselection:\n${fence}\n${text}${suffix}\n\`\`\``;
-}
-
-function formatSelection(selection: ContextSelection): string {
-  if (selection.startLine === selection.endLine) {
-    return `${selection.startLine}:${selection.startCharacter}-${selection.endCharacter}`;
-  }
-  return `${selection.startLine}:${selection.startCharacter}-${selection.endLine}:${selection.endCharacter}`;
 }
 
 function editorPath(vscode: typeof vscodeTypes, uri: vscodeTypes.Uri, fallback: string): string {
