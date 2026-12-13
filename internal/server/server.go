@@ -372,20 +372,31 @@ func (c *conversation) prompt(msg clientMessage) {
 	c.mu.Unlock()
 	go func() {
 		defer stop()
+		// done goes out after the conversation is free again, so a client
+		// that answers it at once is not told a turn is still running.
+		var done *agent.Event
 		ans, err := c.session.Turn(ctx, agent.TurnInput{Prompt: p, Mode: prompt.ParseMode(mode), History: prev, Images: images},
 			func(e agent.Event) {
-				if ctx.Err() == nil {
-					c.send(e)
+				if ctx.Err() != nil {
+					return
 				}
+				if e.Type == agent.EvDone {
+					done = &e
+					return
+				}
+				c.send(e)
 			})
 		c.mu.Lock()
-		defer c.mu.Unlock()
 		if err == nil && ctx.Err() == nil {
 			c.history = append(append(c.history, chat.Message{Role: chat.User, Content: p}), ans.Transcript...)
 			c.history = append(c.history, chat.Message{Role: chat.Assistant, Content: ans.Content})
 		}
 		c.cancel = nil
 		c.rejectAll()
+		c.mu.Unlock()
+		if done != nil {
+			c.send(*done)
+		}
 	}()
 }
 
