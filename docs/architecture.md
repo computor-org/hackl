@@ -129,19 +129,19 @@ Hackl has six capability levels:
 - Agent: workspace access plus structured commands under the command policy.
 - Yolo: workspace access plus any shell command, with the command policy and per-command approval turned off. The user owns the risk.
 
-Commands in Agent and Yolo mode pass through `sandbox.ts` before `spawn`.
+Commands in Agent and Yolo mode pass through `internal/sandbox` before they start.
 `auto` wraps them in bubblewrap on Linux and WSL2 (root bound read-only,
 workspace and temp writable at their real paths, same uid, optional
 `--unshare-net`) and in a Seatbelt profile on macOS (writes denied outside the
 workspace and temp, optional network denial except localhost). `wrapper`
-prefixes a configured argv instead. `commandPolicy.ts` decides per command:
+prefixes a configured argv instead. `internal/policy` decides per command:
 inside the sandbox every command line runs except git commands that change
 history, which ask. Without a sandbox read-only commands run, risky ones ask
 with a warning, a chain of plain commands is judged command by command, and
 everything else asks. Approvals cover a command prefix once, for the
 process lifetime, or permanently in `commands.allow` of the user config
-(`commandApprovals.ts`). Sandbox settings, `privatePaths` and `commands.allow`
-come from user settings only. `privacy.ts` refuses a turn when the backend is
+(`internal/policy/approvals.go`). Sandbox settings, `privatePaths` and `commands.allow`
+come from user settings only. `internal/config/privacy.go` refuses a turn when the backend is
 remote and the workspace lies under a private path. The Codex backend starts
 its threads with `sandbox: read-only` and `approvalPolicy: never`, because
 Hackl runs the tools itself.

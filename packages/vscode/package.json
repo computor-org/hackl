@@ -666,8 +666,7 @@
     "test:ui": "npm run compile && node scripts/run-webview-ui-smoke.mjs",
     "test:coverage": "npm run compile && node --experimental-test-coverage --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 --test-coverage-include=dist/context.js --test tests/*.test.cjs",
     "test:extension": "npm run compile && node scripts/run-vscode-smoke.mjs",
-    "package:vsix": "npm run compile && npm run bundle && node ../../scripts/vsce.mjs package",
-    "smoke:openai": "npm run compile && node scripts/smoke-openai-compatible.mjs"
+    "package:vsix": "npm run compile && npm run bundle && node ../../scripts/vsce.mjs package"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",
