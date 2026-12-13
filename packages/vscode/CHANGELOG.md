@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.6
+
+- Inside the sandbox, Agent mode runs every command without asking, including here-documents, variables and `$(...)`. Only git commands that change history still ask, because `/undo` restores files but not history.
+- The shell tool is `bash` with `command` and `timeout` in seconds, and `read_file` takes `offset` and `limit`, the names models know from other agents. The old names still work.
+- `create_file` replaces an existing file without a flag. A file over 400 lines that it did not write itself still needs `replace_text`.
+- File tools also write in the temp folders, such as `/tmp`, so scratch tests stay out of the project.
+- A tool call whose arguments run away is cut and the model is told: file writes at 40,000 characters, tools without free text such as `read_file` at 1,000.
+- `replace_text` takes one shape: a path and a list of edits.
+- Agent and Yolo mode send no file list with the first message, and leave out `search_files` because the model searches in the shell.
+- In the web UI a prompt sent right after an answer is no longer refused with "A turn is already running".
+
 ## 0.9.5
 
 - A command line with quotes in `run_command`, such as `grep -n "a b" file`, runs as it reads. Before, Hackl took the whole line as the name of a program and failed.
