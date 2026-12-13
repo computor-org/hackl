@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1
+
+- Tool output inside a turn stays whole again. Shrinking older output to its first line made the model read the same file sections again: on 20 FortBench tasks it needed 1.7 times as many model requests. With whole output it needs 27% fewer requests than 0.10.0.
+
 ## 0.10.0
 
 - The terminal shows answers formatted: headings, bold, lists, quotes and links in color, tables fitted to the window, highlighted code, and LaTeX as Unicode with fractions, sums and matrices laid out over several lines. Piped output, `--json` and `NO_COLOR` keep the raw text.
