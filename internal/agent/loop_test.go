@@ -285,6 +285,19 @@ func TestInvalidNativeArgumentsAreReported(t *testing.T) {
 	}
 }
 
+func TestACutOffCallGoesBackAsValidJSON(t *testing.T) {
+	b := &script{answers: []chat.Completion{native(call("1", "read_file", `{"path":"a.f90","end_line":78`)), {Content: "done"}}}
+	run, _ := record(nil)
+	l := &Loop{Backend: b, Native: true, Specs: tools.Specs(true, true, false, false), Run: run, MaxToolCalls: 8}
+	if _, err := l.Turn(context.Background(), start()); err != nil {
+		t.Fatal(err)
+	}
+	replayed := b.requests[1][2].ToolCalls[0].Arguments
+	if replayed != "{}" {
+		t.Errorf("replayed arguments %q", replayed)
+	}
+}
+
 func TestSessionEditsFilesAndRefusesEditsInAskMode(t *testing.T) {
 	ws := t.TempDir()
 	os.Mkdir(filepath.Join(ws, ".git"), 0o755)
