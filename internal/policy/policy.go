@@ -164,6 +164,13 @@ func classify(cmd string, args []string, o Options, checkTokens bool) Result {
 			}
 		}
 	}
+	// The sandbox keeps writes in the workspace and temp folders, blocks the
+	// network, and checkpoints undo a turn's file changes, so asking about
+	// each command there only interrupts the work. Git can change history,
+	// which checkpoints do not restore, so it keeps its own rules.
+	if o.Sandboxed && command != "git" {
+		return Result{Decision: Allow, Reason: fmt.Sprintf("%s runs inside the sandbox.", command)}
+	}
 	prefix := Prefix(cmd, args)
 	allowed := o.AllowedPrefixes[prefix]
 	youAllowed := Result{Decision: Allow, Reason: fmt.Sprintf("You allowed %s.", prefix)}

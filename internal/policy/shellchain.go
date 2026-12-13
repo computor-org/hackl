@@ -13,7 +13,7 @@ import (
 // word-only commands joined by && || ; | and redirections to files. Each
 // command is then judged on its own, as Codex does with `bash -lc` scripts.
 // Command substitution, process substitution, here-documents, variables and
-// background jobs make the line opaque and stay refused.
+// background jobs make the line opaque: it runs only inside the sandbox.
 
 // ShellChain is a parsed plain command line.
 type ShellChain struct {

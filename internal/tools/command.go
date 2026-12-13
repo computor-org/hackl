@@ -57,7 +57,6 @@ type Commands struct {
 
 const (
 	defaultCommandTimeout = 120 * time.Second
-	opaqueReason          = "The line uses shell features Hackl cannot check, such as variables or here-documents. It runs in the sandbox."
 	chainRefusal          = "Only plain commands joined by &&, ||, ; or | and redirections to files run in Agent mode. $(...), backticks, variables, here-documents and & need Yolo mode."
 )
 
@@ -113,9 +112,8 @@ func (c *Commands) Run(ctx context.Context, r RunCommandRequest) Result {
 			return Fail(chainRefusal)
 		default:
 			// The policy cannot read $?, variables or here-documents, but the
-			// sandbox still bounds what the line can touch, so the user decides
-			// once instead of the model rewriting the line.
-			verdict = policy.Result{Decision: policy.Ask, Risky: true, Reason: opaqueReason}
+			// sandbox bounds what the line can touch.
+			verdict = policy.Result{Decision: policy.Allow, Reason: "The line runs inside the sandbox."}
 		}
 		shell = true
 	} else {
@@ -138,12 +136,8 @@ func (c *Commands) Run(ctx context.Context, r RunCommandRequest) Result {
 		if verdict.Risky {
 			title = "Run risky command?"
 		}
-		scopes := allScopes
-		if verdict.Reason == opaqueReason {
-			scopes = []policy.Scope{policy.Once}
-		}
 		a := c.ask(ctx, ApprovalRequest{Title: title, Detail: line + "\n\n" + verdict.Reason, ApproveLabel: "Run", DenyLabel: "Deny",
-			Prefix: prefix, Risky: verdict.Risky, Scopes: scopes})
+			Prefix: prefix, Risky: verdict.Risky, Scopes: allScopes})
 		if !a.Approved {
 			return Fail("Command denied by user.")
 		}

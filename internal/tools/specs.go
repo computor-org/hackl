@@ -14,11 +14,11 @@ func prop(kind, desc string) map[string]any { return map[string]any{"type": kind
 
 var (
 	readFileSpec = chat.ToolSpec{Name: ReadFile, MaxArguments: fewArguments,
-		Description: "Read a text file as numbered lines, as many as fit the size limit unless end_line is given, list a folder's entries (folders end with /), look at an image, or read a PDF's pages as text.",
+		Description: "Read a text file as numbered lines, as many as fit the size limit unless limit is given, list a folder's entries (folders end with /), look at an image, or read a PDF's pages as text.",
 		Parameters: obj([]string{"path"}, map[string]any{
-			"path":       prop("string", "Path relative to the workspace root."),
-			"start_line": prop("integer", "First line, 1-based. For a PDF, the first page."),
-			"end_line":   prop("integer", "Last line. For a PDF, the last page."),
+			"path":   prop("string", "Path relative to the workspace root."),
+			"offset": prop("integer", "First line, 1-based. For a PDF, the first page."),
+			"limit":  prop("integer", "Number of lines. For a PDF, of pages."),
 		})}
 	searchSpec = chat.ToolSpec{Name: SearchFiles, MaxArguments: fewArguments,
 		Description: "Find files and lines. query matches file names and line text, case-insensitively, or as a regular expression when it looks like one. An empty query with a glob lists files.",
@@ -44,14 +44,13 @@ var (
 			"content": prop("string", "The complete file text."),
 		})}
 	commandSpec = chat.ToolSpec{Name: RunCommand,
-		Description: "Run a command in the workspace root and return its exit code and output (head and tail of long output). cmd may be a plain command line chained with &&, ||, ; and | and redirected to files.",
-		Parameters: obj([]string{"cmd"}, map[string]any{
-			"cmd":        prop("string", "The command, or a whole command line such as cd build && make -j4."),
-			"args":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Arguments, when cmd is a single program."},
-			"timeout_ms": prop("integer", "Timeout in milliseconds, default 120000, at most 600000."),
+		Description: "Run a shell command line in the workspace root and return its exit code and output (head and tail of long output).",
+		Parameters: obj([]string{"command"}, map[string]any{
+			"command": prop("string", "The command line, such as cd build && make -j4."),
+			"timeout": prop("integer", "Timeout in seconds, default 120, at most 600."),
 		})}
 	yoloCommandSpec = chat.ToolSpec{Name: RunCommand,
-		Description: "Run any shell command line in the workspace root, without policy or approval, and return its exit code and output.",
+		Description: "Run any shell command line in the workspace root, without sandbox or approval, and return its exit code and output.",
 		Parameters:  commandSpec.Parameters}
 	skillSpec = chat.ToolSpec{Name: ReadSkill, MaxArguments: fewArguments,
 		Description: "Load a skill's instructions, or a file the skill refers to.",
@@ -63,7 +62,12 @@ var (
 
 // Specs lists the built-in tools a mode offers.
 func Specs(edits, commands, yolo, skills bool) []chat.ToolSpec {
-	specs := []chat.ToolSpec{readFileSpec, searchSpec}
+	// With a shell the model searches with grep and find, so search_files
+	// would only be one more tool to choose from.
+	specs := []chat.ToolSpec{readFileSpec}
+	if !commands {
+		specs = append(specs, searchSpec)
+	}
 	if edits {
 		specs = append(specs, replaceSpec, createSpec)
 	}

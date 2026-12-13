@@ -206,7 +206,7 @@ func (t *turn) run(ctx context.Context, c tools.Call) tools.Result {
 		return t.edit(ctx, c)
 	case tools.RunCommand:
 		if !t.perm.Commands {
-			return tools.Fail("run_command is only available in Agent and Yolo mode.")
+			return tools.Fail("bash is only available in Agent and Yolo mode.")
 		}
 		r, err := tools.DecodeRunCommand(c.Args)
 		if err != nil {

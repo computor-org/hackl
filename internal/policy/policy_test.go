@@ -50,7 +50,7 @@ func TestPathsOutsideTheWorkspaceAskWithWarning(t *testing.T) {
 	}
 }
 
-func TestReadOnlyCommandsRunAndBuildsOnlyInsideTheSandbox(t *testing.T) {
+func TestReadOnlyCommandsRunAndTheSandboxRunsAllButGit(t *testing.T) {
 	sandboxed := opts()
 	sandboxed.Sandboxed = true
 	cases := []struct {
@@ -69,7 +69,10 @@ func TestReadOnlyCommandsRunAndBuildsOnlyInsideTheSandbox(t *testing.T) {
 		{sandboxed, []string{"make", "-j4"}, Allow},
 		{sandboxed, []string{"cargo", "test"}, Allow},
 		{sandboxed, []string{"python", "-m", "pytest"}, Allow},
-		{sandboxed, []string{"python", "script.py"}, Ask},
+		{sandboxed, []string{"python", "script.py"}, Allow},
+		{sandboxed, []string{"rm", "-rf", "build"}, Allow},
+		{sandboxed, []string{"git", "branch", "-D", "x"}, Ask},
+		{sandboxed, []string{"git", "reset", "--hard"}, Ask},
 	}
 	for _, c := range cases {
 		if r := decide(c.o, c.argv[0], c.argv[1:]...); r.Decision != c.want {
