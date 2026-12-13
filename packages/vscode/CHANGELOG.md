@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.5
+
+- A command line with quotes in `run_command`, such as `grep -n "a b" file`, runs as it reads. Before, Hackl took the whole line as the name of a program and failed.
+- Inside the sandbox, a line Hackl cannot check, such as one with variables or a here-document, asks once for approval instead of being refused.
+- A path outside the workspace gets an error that says scratch files belong in the workspace too.
+
 ## 0.9.4
 
 - `hackl doctor` shows the machine, the runtime and model Hackl would start, the installed models and the running server. Before, the word started an agent turn.
