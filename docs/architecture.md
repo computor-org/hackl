@@ -177,10 +177,7 @@ keeps the tool calls and results of the last two turns, each result cut to 2000
 characters, because a model that sees earlier answers without their tool calls
 starts inventing command output. Older turns keep only the prompt and the
 answer. Command output reaches the model as its first and last 6000 characters,
-since test runners and compilers print their summary last. Within a turn, once
-twelve tool outputs are shown in full, all but the latest six shrink to their
-first line, in batches so that a server's prompt cache is rebuilt once per
-batch.
+since test runners and compilers print their summary last.
 
 Before each model turn, Hackl uses the endpoint's effective context when the
 server reports one. A local context setting is only a fallback for servers that
