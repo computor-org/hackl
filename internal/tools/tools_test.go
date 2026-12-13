@@ -85,7 +85,12 @@ func TestPathsOutsideTheWorkspaceAreRefused(t *testing.T) {
 
 func TestScratchFilesGoToTheTempFolder(t *testing.T) {
 	w := workspace(t, nil)
-	scratch := t.TempDir()
+	// The real path, as NewWorkspace keeps it: macOS keeps temp folders
+	// under a symlink, Windows may give a short name.
+	scratch, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	w.Scratch = []string{scratch}
 	p := filepath.Join(scratch, "check.f90")
 	if r := w.CreateFile(context.Background(), CreateFileRequest{Path: p, Content: "print *, 1\nend\n"}); !r.OK {
