@@ -24,7 +24,9 @@ func workspace(t *testing.T, files map[string]string) *Workspace {
 		os.MkdirAll(filepath.Dir(p), 0o755)
 		os.WriteFile(p, []byte(text), 0o644)
 	}
-	return NewWorkspace(root)
+	w := NewWorkspace(root)
+	w.Scratch = nil
+	return w
 }
 
 func TestReadFileListsFoldersWithoutIgnoredTrees(t *testing.T) {
@@ -78,6 +80,30 @@ func TestPathsOutsideTheWorkspaceAreRefused(t *testing.T) {
 	}
 	if r := w.ReadFile(context.Background(), ReadFileRequest{Path: "missing.txt"}, 1000); r.Content != "File does not exist: missing.txt" {
 		t.Error(r.Content)
+	}
+}
+
+func TestScratchFilesGoToTheTempFolder(t *testing.T) {
+	w := workspace(t, nil)
+	// The real path, as NewWorkspace keeps it: macOS keeps temp folders
+	// under a symlink, Windows may give a short name.
+	scratch, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Scratch = []string{scratch}
+	p := filepath.Join(scratch, "check.f90")
+	if r := w.CreateFile(context.Background(), CreateFileRequest{Path: p, Content: "print *, 1\nend\n"}); !r.OK {
+		t.Fatal(r)
+	}
+	if r := w.ReplaceText(context.Background(), ReplaceTextRequest{Path: p, Hunks: []edit.Hunk{{Old: "1", New: "2"}}}); !r.OK {
+		t.Fatal(r)
+	}
+	if got, _ := os.ReadFile(p); string(got) != "print *, 2\nend\n" {
+		t.Errorf("%q", got)
+	}
+	if r := w.CreateFile(context.Background(), CreateFileRequest{Path: filepath.Join(t.TempDir(), "x"), Content: "x"}); r.OK {
+		t.Error("wrote outside the workspace and the scratch folders")
 	}
 }
 

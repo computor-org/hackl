@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -243,4 +244,23 @@ func fastRetries(t *testing.T) {
 	saved := RetryDelays
 	RetryDelays = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}
 	t.Cleanup(func() { RetryDelays = saved })
+}
+
+func TestAToolCallPastItsLimitEndsTheStream(t *testing.T) {
+	srv, _ := server(t, func(w http.ResponseWriter, _ map[string]any) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"read_file\",\"arguments\":\"{\\\"path\\\":\\\"a\\\"\"}}]}}]}\n\n")
+		for range 50 {
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\",\\\"end_line\\\":7845\"}}]}}]}\n\n")
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	})
+	_, err := New(Config{Endpoint: srv.URL}).Complete(context.Background(), nil, Options{
+		OnDelta:          func(DeltaKind, string) error { return nil },
+		Tools:            []ToolSpec{{Name: "read_file", Parameters: map[string]any{"type": "object"}}},
+		MaxCallArguments: 200,
+	})
+	if !errors.Is(err, ErrCallTooLong) {
+		t.Fatal(err)
+	}
 }

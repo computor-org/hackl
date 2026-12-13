@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -22,6 +23,9 @@ import (
 // it, symlinks included.
 type Workspace struct {
 	Root string
+	// Scratch folders take files besides Root: the temp folders, which the
+	// sandbox lets commands write too, so scratch tests stay out of the project.
+	Scratch []string
 	// FS, when set, reads and writes text through the editor, so the agent
 	// sees unsaved changes and the editor reports errors after an edit.
 	FS FileSystem
@@ -40,7 +44,7 @@ const (
 	binarySampleBytes = 8192
 	maxListingEntries = 200
 	maxSearchFiles    = 20000
-	outsideWorkspace  = "Path is outside the current workspace or cannot be resolved. Scratch files go in the workspace too."
+	outsideWorkspace  = "Path is outside the workspace and the temp folder, or cannot be resolved."
 )
 
 // Trees search_files never walks; a directory listing hides the same set.
@@ -55,7 +59,7 @@ func NewWorkspace(root string) *Workspace {
 	if real, err := filepath.EvalSymlinks(abs); err == nil {
 		abs = real
 	}
-	return &Workspace{Root: abs}
+	return &Workspace{Root: abs, Scratch: tempFolders()}
 }
 
 // FileExistsMessage tells the model how to replace an existing file.
@@ -71,11 +75,11 @@ func (w *Workspace) resolve(p string) (path string, exists, ok bool) {
 		candidate = filepath.Join(w.Root, p)
 	}
 	candidate = filepath.Clean(candidate)
-	if !config.Within(w.Root, candidate) {
+	if !w.within(candidate) {
 		return "", false, false
 	}
 	if real, err := filepath.EvalSymlinks(candidate); err == nil {
-		return real, true, config.Within(w.Root, real)
+		return real, true, w.within(real)
 	}
 	if _, err := os.Lstat(candidate); err == nil {
 		// Present but unresolvable, such as a dangling symlink.
@@ -95,11 +99,33 @@ func (w *Workspace) resolve(p string) (path string, exists, ok bool) {
 		anchor = parent
 	}
 	realAnchor, err := filepath.EvalSymlinks(anchor)
-	if err != nil || !config.Within(w.Root, realAnchor) {
+	if err != nil || !w.within(realAnchor) {
 		return "", false, false
 	}
 	rel, _ := filepath.Rel(anchor, candidate)
 	return filepath.Join(realAnchor, rel), false, true
+}
+
+func tempFolders() []string {
+	dirs := []string{os.TempDir()}
+	if runtime.GOOS != "windows" {
+		dirs = append(dirs, "/tmp")
+	}
+	for _, d := range dirs {
+		if real, err := filepath.EvalSymlinks(d); err == nil && real != d {
+			dirs = append(dirs, real)
+		}
+	}
+	return dirs
+}
+
+func (w *Workspace) within(path string) bool {
+	for _, r := range append([]string{w.Root}, w.Scratch...) {
+		if config.Within(r, path) {
+			return true
+		}
+	}
+	return false
 }
 
 // ReadFile reads a line window of a text file, lists a folder, attaches an

@@ -340,3 +340,32 @@ func TestOrientationPrompts(t *testing.T) {
 		}
 	}
 }
+
+// cutting answers the first request with a tool call cut at its limit.
+type cutting struct{ script }
+
+func (c *cutting) Complete(ctx context.Context, msgs []chat.Message, o chat.Options) (chat.Completion, error) {
+	if len(c.requests) == 0 {
+		c.requests = append(c.requests, msgs)
+		if o.MaxCallArguments == 0 {
+			return chat.Completion{}, errors.New("no limit set")
+		}
+		return chat.Completion{ToolCalls: []chat.ToolCall{call("1", "create_file", `{"path":"a.f90","content":"`)}}, chat.ErrCallTooLong
+	}
+	return c.script.Complete(ctx, msgs, o)
+}
+
+func TestACallPastItsLimitIsDroppedAndTheModelIsTold(t *testing.T) {
+	b := &cutting{script{answers: []chat.Completion{{Content: "done"}}}}
+	run, order := record(nil)
+	l := &Loop{Backend: b, Native: true, Specs: tools.Specs(true, true, false, false), Run: run, MaxToolCalls: 8}
+	a, err := l.Turn(context.Background(), start())
+	if err != nil || a.Content != "done" || len(*order) != 0 {
+		t.Fatal(a, err, *order)
+	}
+	told := b.requests[1]
+	last := told[len(told)-1]
+	if len(told[len(told)-2].ToolCalls) != 0 || !strings.Contains(last.Content, "was cut") {
+		t.Fatalf("%+v", told[2:])
+	}
+}
