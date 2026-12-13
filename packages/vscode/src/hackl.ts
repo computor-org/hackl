@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import { Rpc } from "./rpc";
 import { resolveBinary, startHackl } from "./binary";
 import { errorKeys, newErrorsReport } from "./editDiagnostics";
+import type { ContextDocument } from "./context";
 import type { ApprovalAnswer, ApprovalScope, ConversationMessage, HacklTarget, PromptAnnotations, PromptMode } from "./shared";
 
 // The agent runs in the hackl binary, spoken to over the Agent Client
@@ -30,7 +31,7 @@ export interface PromptRequest {
   prompt: string;
   mode: PromptMode;
   history: ConversationMessage[];
-  context: string;
+  editor: ContextDocument[];
   targets: HacklTarget[];
   createAnnotations: boolean;
   images?: string[];
@@ -41,6 +42,8 @@ export interface PromptRequest {
 }
 
 export interface PromptResult {
+  // The prompt as the binary sent it, /review expanded.
+  prompt?: string;
   content: string;
   reasoning?: string;
   transcript?: ConversationMessage[];
@@ -154,7 +157,7 @@ export class HacklAgent implements vscode.Disposable {
           hackl: {
             mode: request.mode,
             history: request.history,
-            context: request.context,
+            editor: request.editor,
             targets: request.targets,
             createAnnotations: request.createAnnotations,
             backend: request.backend,

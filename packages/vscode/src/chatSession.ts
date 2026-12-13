@@ -47,29 +47,10 @@ export function promptImages(value: unknown): string[] | undefined {
   return images.length ? images : undefined;
 }
 
-export const DEFAULT_ANNOTATION_PROMPT = "Review the attached context and produce Hackl annotations.";
-export const DEFAULT_ANNOTATION_CONTEXT_PROMPT = "Address the attached annotation comments.";
-export const DEFAULT_REVIEW_PROMPT = "Review the selected context for correctness, regressions, missing tests, risky assumptions, unclear code, and maintainability. Add concise line-anchored annotations for concrete findings. Do not edit files.";
-
-export type ParsedCommand =
-  | { kind: "review"; prompt: string; createAnnotations: true; forceMode: "ask" }
-  | { kind: "freeform"; prompt: string; createAnnotations: false };
-
-export function parseSlashCommand(input: string): ParsedCommand {
-  const trimmed = input.trim();
-  if (trimmed === "/review") {
-    return {
-      kind: "review",
-      prompt: DEFAULT_REVIEW_PROMPT,
-      createAnnotations: true,
-      forceMode: "ask",
-    };
-  }
-  return {
-    kind: "freeform",
-    prompt: input,
-    createAnnotations: false,
-  };
+// /review is a UI command: Ask mode, annotations and review targets. The
+// binary words the request.
+function isReviewCommand(input: string): boolean {
+  return input.trim() === "/review";
 }
 
 export type ChatOutgoingMessage =
@@ -101,6 +82,7 @@ export interface ApprovalRequest {
 }
 
 export interface ChatAnswer {
+  prompt?: string;
   content: string;
   reasoning?: string;
   transcript?: ConversationMessage[];
@@ -256,20 +238,14 @@ export class ChatSession {
       await this.undo(post);
       return;
     }
-    const parsed = parseSlashCommand(rawPrompt ?? "");
+    const prompt = rawPrompt?.trim() ?? "";
+    const review = isReviewCommand(prompt);
     const hasAnnotationContext = hasAnnotationNoteTargets(this.basket?.snapshot().targets ?? []);
-    const prompt = parsed.kind === "review"
-      ? parsed.prompt
-      : rawPrompt?.trim()
-        || (options.createAnnotations ? DEFAULT_ANNOTATION_PROMPT : "")
-        || (hasAnnotationContext ? DEFAULT_ANNOTATION_CONTEXT_PROMPT : "");
-    if (!prompt) {
+    if (!prompt && !options.createAnnotations && !hasAnnotationContext) {
       return;
     }
-    const effectiveMode = parsed.kind === "review" ? parsed.forceMode : mode;
-    const effectiveOptions = parsed.kind === "review"
-      ? { ...options, createAnnotations: parsed.createAnnotations }
-      : options;
+    const effectiveMode = review ? "ask" : mode;
+    const effectiveOptions = review ? { ...options, createAnnotations: true } : options;
 
     await post({ type: "status", text: "Preprocessing..." });
     const previousHistory = [...this.history];
@@ -277,13 +253,13 @@ export class ChatSession {
     const controller = new AbortController();
     this.currentController = controller;
     try {
-      const targets = await this.targetsForPrompt(parsed);
+      const targets = await this.targetsForPrompt(review);
       if ("error" in targets) {
         this.history.pop();
         await post({ type: "error", text: targets.error });
         return;
       }
-      if (parsed.kind === "review") {
+      if (review) {
         await post({ type: "status", text: describeReviewTargets(targets) });
       }
       const progress = (event: PromptProgress) => {
@@ -308,6 +284,7 @@ export class ChatSession {
         return;
       }
       const answer = normalizeAnswer(rawAnswer);
+      if (answer.prompt) this.history[this.history.length - 1] = { role: "user", content: answer.prompt };
       this.history.push(...historyMessages(answer));
       const out: ChatOutgoingMessage = { type: "answer", text: answer.content, reasoning: answer.reasoning };
       if (answer.annotations && answer.annotations.length > 0) {
@@ -329,8 +306,8 @@ export class ChatSession {
     }
   }
 
-  private async targetsForPrompt(command: ParsedCommand): Promise<HacklTarget[] | { error: string }> {
-    if (command.kind === "review") {
+  private async targetsForPrompt(review: boolean): Promise<HacklTarget[] | { error: string }> {
+    if (review) {
       if (this.resolveReviewTargets) return this.resolveReviewTargets();
       const targets = this.basket?.snapshot().targets ?? [];
       return targets.length > 0 ? targets : { error: "Select code or attach context first." };

@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/computor-org/hackl/internal/acp"
@@ -15,6 +18,8 @@ import (
 	"github.com/computor-org/hackl/internal/engine"
 	"github.com/computor-org/hackl/internal/fim"
 	"github.com/computor-org/hackl/internal/lsp"
+	"github.com/computor-org/hackl/internal/prompt"
+	"github.com/computor-org/hackl/internal/targets"
 )
 
 // ACP serves the Agent Client Protocol on stdio.
@@ -73,6 +78,7 @@ func ACP(a Args) (int, error) {
 func editorMethods(ctx context.Context, method string, params json.RawMessage, notify func(string, any)) (any, bool, error) {
 	var p struct {
 		Alias, Key, Value, Command, Endpoint, APIKey string
+		Cwd, Kind, Rev                               string
 	}
 	json.Unmarshal(params, &p)
 	m := &engine.Manager{}
@@ -128,6 +134,12 @@ func editorMethods(ctx context.Context, method string, params json.RawMessage, n
 		return engine.ProbeAll(ctx, candidates, p.APIKey), true, nil
 	case "_hackl/servers/models":
 		return engine.ListModels(ctx, p.Endpoint, p.APIKey), true, nil
+	case "_hackl/targets":
+		t, err := gitTarget(p.Cwd, p.Kind, p.Rev)
+		if err != nil {
+			return map[string]any{"error": err.Error()}, true, nil
+		}
+		return t, true, nil
 	case "_hackl/endpoint":
 		// The editor gates prompts to a non-local endpoint on the user's trust
 		// and keys that trust by this form.
@@ -135,6 +147,19 @@ func editorMethods(ctx context.Context, method string, params json.RawMessage, n
 		return map[string]any{"endpoint": endpoint, "nonLocal": engine.NonLocal(endpoint)}, true, nil
 	}
 	return nil, false, nil
+}
+
+// gitTarget is the staged changes or a commit, HEAD unless rev names one.
+func gitTarget(cwd, kind, rev string) (prompt.Target, error) {
+	switch {
+	case !filepath.IsAbs(cwd):
+		return prompt.Target{}, errors.New("No workspace folder open.")
+	case kind == "staged":
+		return targets.Staged(cwd)
+	case kind == "commit":
+		return targets.Commit(cwd, cmp.Or(rev, "HEAD"))
+	}
+	return prompt.Target{}, fmt.Errorf("unknown target kind %q", kind)
 }
 
 // LSP serves inline completion on stdio.

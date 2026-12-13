@@ -1,75 +1,9 @@
 const assert = require("node:assert/strict");
 const Module = require("node:module");
 const test = require("node:test");
-const { buildPromptContext, collectEditorContext } = require("../dist/context.js");
+const { collectEditorContext } = require("../dist/context.js");
 
-test("buildPromptContext includes active file metadata without file text", () => {
-  const context = buildPromptContext([
-    {
-      fileName: "/tmp/example.ts",
-      path: "example.ts",
-      languageId: "typescript",
-      isActive: true,
-      cursorLine: 2,
-      cursorCharacter: 8,
-      selection: {
-        startLine: 2,
-        startCharacter: 3,
-        endLine: 2,
-        endCharacter: 8,
-      },
-    },
-  ], { maxToolFileChars: 1000 });
-
-  assert.match(context, /- example\.ts \[active typescript\]/);
-  assert.match(context, /cur 2:8/);
-  assert.match(context, /sel 2:3-8/);
-  assert.match(context, /ctx \(read_file max 1000 chars\):/);
-  assert.doesNotMatch(context, /const value = 1/);
-});
-
-test("buildPromptContext returns an empty string without documents", () => {
-  assert.equal(buildPromptContext([], { maxToolFileChars: 1000 }), "");
-});
-
-test("buildPromptContext renders open files, omits absent cursor, and formats multi-line selections", () => {
-  const context = buildPromptContext([
-    { fileName: "/tmp/a.txt", path: "a.txt", languageId: "", isActive: false },
-    {
-      fileName: "/tmp/b.ts",
-      path: "b.ts",
-      languageId: "typescript",
-      isActive: false,
-      cursorLine: 5,
-      cursorCharacter: 1,
-      selection: { startLine: 2, startCharacter: 1, endLine: 4, endCharacter: 3 },
-      selectionText: "line2\nline3",
-    },
-  ], { maxToolFileChars: 1000 });
-
-  assert.match(context, /- a\.txt \[open \]$/m);
-  assert.doesNotMatch(context, /a\.txt[^\n]*cur/);
-  assert.match(context, /- b\.ts \[open typescript\] cur 5:1 sel 2:1-4:3/);
-  assert.match(context, /```typescript\nline2\nline3\n```/);
-  assert.doesNotMatch(context, /selection truncated/);
-});
-
-test("buildPromptContext truncates selection text past the cap and flags it", () => {
-  const context = buildPromptContext([
-    {
-      fileName: "/tmp/c.txt",
-      path: "c.txt",
-      languageId: "",
-      isActive: false,
-      selection: { startLine: 1, startCharacter: 1, endLine: 1, endCharacter: 7 },
-      selectionText: "abcdef",
-    },
-  ], { maxToolFileChars: 1000, maxSelectionChars: 3 });
-
-  assert.match(context, /selection:\n```\nabc\n\.\.\.\(selection truncated\)\n```/);
-});
-
-test("collectEditorContext truncates oversized selections and falls back when asRelativePath is unavailable", () => {
+test("collectEditorContext sends whole selections and falls back when asRelativePath is unavailable", () => {
   const bigSelection = "a".repeat(5000);
   const document = documentStub({
     fileName: "/tmp/big.ts",
@@ -89,8 +23,7 @@ test("collectEditorContext truncates oversized selections and falls back when as
     assert.equal(documents.length, 1);
     assert.equal(documents[0].isActive, false);
     assert.equal(documents[0].path, "/tmp/big.ts");
-    assert.equal(documents[0].selectionText.length, 4000);
-    assert.equal(documents[0].selectionTruncated, true);
+    assert.equal(documents[0].selectionText.length, 5000);
   });
 });
 

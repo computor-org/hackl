@@ -1,12 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const {
-  ChatSession,
-  DEFAULT_ANNOTATION_CONTEXT_PROMPT,
-  DEFAULT_ANNOTATION_PROMPT,
-  DEFAULT_REVIEW_PROMPT,
-  parseSlashCommand,
-} = require("../dist/chatSession");
+const { ChatSession } = require("../dist/chatSession");
 
 test("ChatSession sends prompt with previous history and records the answer", async () => {
   const calls = [];
@@ -52,7 +46,7 @@ test("ChatSession accepts empty prompts when annotations are requested", async (
     return Promise.resolve(true);
   });
 
-  assert.deepEqual(calls, [{ prompt: DEFAULT_ANNOTATION_PROMPT, createAnnotations: true }]);
+  assert.deepEqual(calls, [{ prompt: "", createAnnotations: true }]);
   assert.deepEqual(posted.map((message) => message.type), ["status", "answer"]);
 });
 
@@ -76,28 +70,8 @@ test("ChatSession accepts empty prompts when annotation context is attached", as
     return Promise.resolve(true);
   });
 
-  assert.deepEqual(calls, [{ prompt: DEFAULT_ANNOTATION_CONTEXT_PROMPT, targets: [target], createAnnotations: false }]);
+  assert.deepEqual(calls, [{ prompt: "", targets: [target], createAnnotations: false }]);
   assert.deepEqual(posted.map((message) => message.type), ["status", "answer"]);
-});
-
-test("parseSlashCommand recognizes only exact review command", () => {
-  assert.deepEqual(parseSlashCommand("/review"), {
-    kind: "review",
-    prompt: DEFAULT_REVIEW_PROMPT,
-    createAnnotations: true,
-    forceMode: "ask",
-  });
-  assert.equal(parseSlashCommand("  /review  ").kind, "review");
-  assert.deepEqual(parseSlashCommand("review this"), {
-    kind: "freeform",
-    prompt: "review this",
-    createAnnotations: false,
-  });
-  assert.deepEqual(parseSlashCommand("/review file"), {
-    kind: "freeform",
-    prompt: "/review file",
-    createAnnotations: false,
-  });
 });
 
 test("ChatSession treats non-exact review text as normal chat", async () => {
@@ -141,7 +115,7 @@ test("ChatSession /review forces Ask mode and annotations", async () => {
   });
 
   assert.deepEqual(calls, [{
-    prompt: DEFAULT_REVIEW_PROMPT,
+    prompt: "/review",
     mode: "ask",
     createAnnotations: true,
     targets: [target],
@@ -259,4 +233,20 @@ test("only image data URLs from the webview reach the model, at most four", () =
   assert.equal(promptImages([png, png, png, png, png]).length, 4);
   assert.equal(promptImages("nope"), undefined);
   assert.equal(promptImages([]), undefined);
+});
+
+test("ChatSession keeps the prompt as the binary worded it in the history", async () => {
+  const histories = [];
+  const session = new ChatSession(async ({ history }) => {
+    histories.push(history);
+    return { prompt: "Review the attached changes.", content: "answer" };
+  }, undefined, async () => []);
+
+  await session.handle({ type: "prompt", prompt: "/review" }, () => Promise.resolve(true));
+  await session.handle({ type: "prompt", prompt: "next" }, () => Promise.resolve(true));
+
+  assert.deepEqual(histories[1], [
+    { role: "user", content: "Review the attached changes." },
+    { role: "assistant", content: "answer" },
+  ]);
 });

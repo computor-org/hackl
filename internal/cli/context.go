@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
@@ -9,17 +8,14 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/computor-org/hackl/internal/config"
 	"github.com/computor-org/hackl/internal/prompt"
+	"github.com/computor-org/hackl/internal/targets"
 	"github.com/computor-org/hackl/internal/tools"
 )
 
-const (
-	maxMentionChars = 4000
-	maxDiffChars    = 12000
-)
+const maxMentionChars = 4000
 
 // Gathered is the editor-like context a CLI prompt carries.
 type Gathered struct {
@@ -48,13 +44,6 @@ func Mentions(p string) []Mention {
 		out = append(out, Mention{Rel: rel, Start: start, End: end})
 	}
 	return out
-}
-
-var idCounter int
-
-func newID(prefix string) string {
-	idCounter++
-	return fmt.Sprintf("%s-%s-%s", prefix, strconv.FormatInt(time.Now().UnixMilli(), 36), strconv.FormatInt(int64(idCounter), 36))
 }
 
 func git(cwd string, args ...string) (string, bool) {
@@ -93,12 +82,12 @@ func Gather(cwd, p string, staged bool, commit string) Gathered {
 		}
 	}
 	if staged {
-		if t, ok := stagedTarget(cwd); ok {
+		if t, err := targets.Staged(cwd); err == nil {
 			g.Targets = append(g.Targets, t)
 		}
 	}
 	if commit != "" {
-		if t, ok := commitTarget(cwd, commit); ok {
+		if t, err := targets.Commit(cwd, commit); err == nil {
 			g.Targets = append(g.Targets, t)
 		}
 	}
@@ -141,47 +130,8 @@ func fileTarget(cwd string, m Mention) (prompt.Target, bool) {
 		text = text[:maxMentionChars]
 	}
 	rel, _ := filepath.Rel(cwd, abs)
-	return prompt.Target{ID: newID("src"), Kind: "source-range", URI: fileURI(abs), LanguageID: languageFor(abs),
+	return prompt.Target{ID: targets.NewID("src"), Kind: "source-range", URI: fileURI(abs), LanguageID: languageFor(abs),
 		RelativePath: rel, StartLine: start, EndLine: end, Text: text, Truncated: truncated}, true
-}
-
-func splitFiles(s string) []string {
-	var out []string
-	for _, f := range strings.Split(s, "\n") {
-		if f = strings.TrimSpace(f); f != "" {
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
-func cutDiff(d string) (string, bool) {
-	if len(d) <= maxDiffChars {
-		return d, false
-	}
-	return d[:maxDiffChars], true
-}
-
-func stagedTarget(cwd string) (prompt.Target, bool) {
-	names, _ := git(cwd, "diff", "--cached", "--name-only")
-	raw, _ := git(cwd, "diff", "--cached")
-	files := splitFiles(names)
-	if len(files) == 0 && raw == "" {
-		return prompt.Target{}, false
-	}
-	d, cut := cutDiff(raw)
-	return prompt.Target{ID: newID("staged"), Kind: "staged-changes", WorkspaceRoot: cwd, Files: files, Diff: d, DiffTruncated: cut}, true
-}
-
-func commitTarget(cwd, sha string) (prompt.Target, bool) {
-	subject, ok := git(cwd, "show", "-s", "--format=%s", sha)
-	if !ok {
-		return prompt.Target{}, false
-	}
-	names, _ := git(cwd, "show", "--name-only", "--format=", sha)
-	raw, _ := git(cwd, "show", "--format=", sha)
-	d, cut := cutDiff(raw)
-	return prompt.Target{ID: newID("commit"), Kind: "commit", WorkspaceRoot: cwd, SHA: sha, Subject: subject, Files: splitFiles(names), Diff: d, DiffTruncated: cut}, true
 }
 
 var languages = map[string]string{

@@ -22,3 +22,14 @@ func TestEditorsGetTheNormalizedEndpointAndWhetherItIsLocal(t *testing.T) {
 		}
 	}
 }
+
+func TestEditorsGetGitTargetsOrTheReasonThereIsNone(t *testing.T) {
+	for _, params := range []map[string]string{{"cwd": "", "kind": "staged"}, {"cwd": t.TempDir(), "kind": "staged"}, {"cwd": t.TempDir(), "kind": "branch"}} {
+		raw, _ := json.Marshal(params)
+		res, ok, err := editorMethods(context.Background(), "_hackl/targets", raw, nil)
+		got, _ := res.(map[string]any)
+		if msg, _ := got["error"].(string); !ok || err != nil || msg == "" {
+			t.Errorf("%v: %v %v", params, res, err)
+		}
+	}
+}
