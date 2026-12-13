@@ -30,7 +30,6 @@ export type AgentEvent =
 export interface PromptRequest {
   prompt: string;
   mode: PromptMode;
-  history: ConversationMessage[];
   editor: ContextDocument[];
   targets: HacklTarget[];
   createAnnotations: boolean;
@@ -44,6 +43,8 @@ export interface PromptRequest {
 export interface PromptResult {
   // The prompt as the binary sent it, /review expanded.
   prompt?: string;
+  // The binary's saved session the turn belongs to.
+  sessionId?: string;
   content: string;
   reasoning?: string;
   transcript?: ConversationMessage[];
@@ -71,6 +72,8 @@ export class HacklAgent implements vscode.Disposable {
   private rpc?: Rpc;
   private starting?: Promise<Rpc>;
   private readonly sessions = new Map<string, Promise<string>>();
+  // The last session of each folder, which outlives a restart of the binary.
+  private readonly conversations = new Map<string, string>();
   private readonly turns = new Map<string, Turn>();
   private readonly engineLog = new vscode.EventEmitter<string>();
   readonly onEngineLog = this.engineLog.event;
@@ -126,15 +129,39 @@ export class HacklAgent implements vscode.Disposable {
     const rpc = await this.connection();
     let id = this.sessions.get(cwd);
     if (!id) {
-      id = rpc.request<{ sessionId: string }>("session/new", {
-        cwd,
-        mcpServers: [],
-        _meta: { hackl: { settings: this.options.settings(), backend } },
-      }).then((r) => r.sessionId);
+      id = this.open(rpc, cwd, backend);
       this.sessions.set(cwd, id);
-      id.catch(() => this.sessions.delete(cwd));
+      id.then((sessionId) => this.conversations.set(cwd, sessionId), () => this.sessions.delete(cwd));
     }
     return id;
+  }
+
+  // Continues the folder's conversation when the binary saved it, else
+  // starts a new one.
+  private async open(rpc: Rpc, cwd: string, backend?: PromptRequest["backend"]): Promise<string> {
+    const params = { cwd, mcpServers: [], _meta: { hackl: { settings: this.options.settings(), backend } } };
+    const previous = this.conversations.get(cwd);
+    if (previous) {
+      const loaded = await rpc.request("session/load", { ...params, sessionId: previous }).then(() => true, () => false);
+      if (loaded) return previous;
+    }
+    return (await rpc.request<{ sessionId: string }>("session/new", params)).sessionId;
+  }
+
+  // The folder's conversation as the chat view shows it.
+  async history(cwd: string): Promise<ConversationMessage[]> {
+    if (!this.sessions.has(cwd) && !this.conversations.has(cwd)) return [];
+    const sessionId = await this.session(cwd);
+    return (await this.call<{ history: ConversationMessage[] | null }>("_hackl/history", { sessionId })).history ?? [];
+  }
+
+  // Ends the folder's conversation; the next prompt starts a new one.
+  async clear(cwd: string): Promise<void> {
+    const id = this.sessions.get(cwd);
+    this.sessions.delete(cwd);
+    this.conversations.delete(cwd);
+    const sessionId = await id?.catch(() => undefined);
+    if (sessionId && this.rpc) await this.rpc.request("_hackl/close", { sessionId }).catch(() => undefined);
   }
 
   async prompt(cwd: string, request: PromptRequest): Promise<PromptResult> {
@@ -156,7 +183,6 @@ export class HacklAgent implements vscode.Disposable {
         _meta: {
           hackl: {
             mode: request.mode,
-            history: request.history,
             editor: request.editor,
             targets: request.targets,
             createAnnotations: request.createAnnotations,

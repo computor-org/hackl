@@ -1,4 +1,4 @@
-package cli
+package sessions
 
 import (
 	"crypto/rand"
@@ -16,8 +16,8 @@ import (
 	"github.com/computor-org/hackl/internal/prompt"
 )
 
-// Session is a CLI conversation, saved after every turn so --continue and
-// --resume pick it up in a later process.
+// Session is a conversation of the CLI or an editor, saved after every turn
+// so --continue, --resume and an editor's session/load pick it up later.
 type Session struct {
 	ID        string         `json:"id"`
 	Cwd       string         `json:"cwd"`
@@ -28,8 +28,8 @@ type Session struct {
 	History   []chat.Message `json:"history"`
 }
 
-// SessionsDir holds saved sessions.
-func SessionsDir() string {
+// Dir holds saved sessions.
+func Dir() string {
 	state := strings.TrimSpace(os.Getenv("XDG_STATE_HOME"))
 	if state == "" {
 		home, _ := os.UserHomeDir()
@@ -38,8 +38,8 @@ func SessionsDir() string {
 	return filepath.Join(state, "hackl", "sessions")
 }
 
-// NewSession starts an unsaved session.
-func NewSession(cwd, mode, model string) *Session {
+// New starts an unsaved session.
+func New(cwd, mode, model string) *Session {
 	b := make([]byte, 3)
 	rand.Read(b)
 	now := time.Now()
@@ -49,7 +49,7 @@ func NewSession(cwd, mode, model string) *Session {
 
 // Save writes the session atomically, readable only by the user.
 func (s *Session) Save() error {
-	dir := SessionsDir()
+	dir := Dir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -66,16 +66,16 @@ func (s *Session) Save() error {
 	return os.Rename(tmp, file)
 }
 
-// ListSessions returns a folder's sessions, newest first.
-func ListSessions(cwd string) []*Session {
-	entries, _ := os.ReadDir(SessionsDir())
+// List returns a folder's sessions, newest first.
+func List(cwd string) []*Session {
+	entries, _ := os.ReadDir(Dir())
 	var out []*Session
 	abs, _ := filepath.Abs(cwd)
 	for _, e := range entries {
 		if !strings.HasSuffix(e.Name(), ".json") {
 			continue
 		}
-		s := readSession(filepath.Join(SessionsDir(), e.Name()))
+		s := readSession(filepath.Join(Dir(), e.Name()))
 		if s == nil {
 			continue
 		}
@@ -89,12 +89,12 @@ func ListSessions(cwd string) []*Session {
 
 var safeID = regexp.MustCompile(`^[\w.-]+$`)
 
-// LoadSession reads a session by id.
-func LoadSession(id string) *Session {
+// Load reads a session by id.
+func Load(id string) *Session {
 	if !safeID.MatchString(id) {
 		return nil
 	}
-	return readSession(filepath.Join(SessionsDir(), id+".json"))
+	return readSession(filepath.Join(Dir(), id+".json"))
 }
 
 func readSession(file string) *Session {

@@ -6,6 +6,7 @@ import {
   ChatOutgoingMessage,
   ChatSession,
   ChatState,
+  Conversation,
   PromptHandler,
   ReviewTargetResolver,
   isAllowedWebviewCommand,
@@ -28,9 +29,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     private readonly getState: () => Promise<ChatState>,
     basket?: BasketBridge,
     resolveReviewTargets?: ReviewTargetResolver,
-    undoTurn?: (root: string) => Promise<{ ok: boolean; message: string }>,
+    conversation?: Conversation,
   ) {
-    this.session = new ChatSession(onPrompt, basket, resolveReviewTargets, () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath, undoTurn);
+    this.session = new ChatSession(onPrompt, basket, resolveReviewTargets, () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath, conversation);
   }
 
   setBackendSetter(setter: BackendSetter): void {

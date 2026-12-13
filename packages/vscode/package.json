@@ -565,7 +565,7 @@
             "type": "boolean",
             "default": true,
             "order": 230,
-            "description": "Persist completed Hackl sessions (when annotations are requested) as JSON files in VS Code extension storage."
+            "description": "Save chat sessions in ~/.local/state/hackl/sessions, where a restarted chat and `hackl --resume` continue them."
           }
         }
       },

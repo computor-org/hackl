@@ -17,12 +17,9 @@ import {
   HacklSessionRecord,
   PromptAnnotations,
   PromptMode,
-  newHacklSessionId,
   normalizeApproval,
   normalizeBackendChoice,
-  persistHacklSession,
   pickAvailableModel,
-  pruneSessionsOnDisk,
   shortModelLabel,
 } from "./shared";
 import { HacklAgent, type AgentEvent } from "./hackl";
@@ -177,7 +174,11 @@ export function activate(context: vscode.ExtensionContext): HacklApi {
     currentChatState,
     basketBridge,
     () => resolveReviewTargets(basketService!, git.staged),
-    async (root) => agent ? agent.undo(root) : { ok: false, message: "Hackl is not running." },
+    {
+      history: async (root) => agent ? agent.history(root) : [],
+      clear: async (root) => agent?.clear(root),
+      undo: async (root) => agent ? agent.undo(root) : { ok: false, message: "Hackl is not running." },
+    },
   );
   onEngineStatusChange(() => void chatViewProvider.postState());
   chatViewProvider.setBackendSetter(async (kind, model) => {
@@ -235,7 +236,6 @@ export function activate(context: vscode.ExtensionContext): HacklApi {
   );
 
   void refreshStatus();
-  void pruneSessionsAtStartup();
 
   const api: HacklApi = {
     version: 1,
@@ -593,7 +593,7 @@ function emptyFolder(): string {
 }
 
 async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
-  const { prompt, history = [], mode = "ask", progress, requestApproval, signal } = args;
+  const { prompt, mode = "ask", progress, requestApproval, signal } = args;
   const targets: HacklTarget[] = args.targets ?? [];
   const options = args.options ?? {};
   const createAnnotations = Boolean(options.createAnnotations);
@@ -612,7 +612,6 @@ async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
   const answer = await agent.prompt(root, {
     prompt,
     mode,
-    history,
     editor: collectEditorContext(),
     targets,
     createAnnotations,
@@ -629,7 +628,8 @@ async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
   const createdAnnotations = createAnnotations ? applyAnnotations(answer.annotations, model) : [];
   if (createdAnnotations.length) result.annotations = createdAnnotations;
   if (createAnnotations && !signal?.aborted) {
-    void emitHacklSession({
+    emitHacklSession({
+      id: answer.sessionId ?? "",
       mode,
       endpoint: answer.endpoint ?? "",
       model,
@@ -642,47 +642,10 @@ async function answerPrompt(args: PromptHandlerArgs): Promise<ChatAnswer> {
   return result;
 }
 
-async function pruneSessionsAtStartup(): Promise<void> {
-  const root = extensionContext?.globalStorageUri.fsPath;
-  if (!root) return;
-  try {
-    await pruneSessionsOnDisk(root, 200);
-  } catch {
-    // best-effort
-  }
-}
-
-async function emitHacklSession(input: {
-  mode: PromptMode;
-  endpoint: string;
-  model: string;
-  backendKind: "local" | "codex";
-  targets: HacklTarget[];
-  answer: string;
-  annotations: HacklAnnotation[];
-}): Promise<void> {
-  const session: HacklSessionRecord = {
-    id: newHacklSessionId(),
-    createdAt: new Date().toISOString(),
-    mode: input.mode,
-    endpoint: input.endpoint,
-    model: input.model,
-    backendKind: input.backendKind,
-    targets: input.targets,
-    answer: input.answer,
-    annotations: input.annotations,
-  };
-  sessionFinishedEmitter?.fire(session);
-  if (!readHacklConfig().persistSessions) return;
-  const root = extensionContext?.globalStorageUri.fsPath;
-  if (!root) return;
-  // Fire-and-forget: do not block the next prompt on disk I/O. Errors land in status bar.
-  persistHacklSession(root, session).catch((error) => {
-    vscode.window.setStatusBarMessage(
-      `Hackl: failed to persist session (${error instanceof Error ? error.message : String(error)})`,
-      4000,
-    );
-  });
+// Tells API clients such as Luna about a finished review; the binary saved
+// the conversation itself.
+function emitHacklSession(input: Omit<HacklSessionRecord, "createdAt">): void {
+  sessionFinishedEmitter?.fire({ ...input, createdAt: new Date().toISOString() });
 }
 
 // The binary's form of the endpoint and whether prompts to it leave this

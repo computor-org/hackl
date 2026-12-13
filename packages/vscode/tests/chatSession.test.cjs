@@ -2,11 +2,11 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { ChatSession } = require("../dist/chatSession");
 
-test("ChatSession sends prompt with previous history and records the answer", async () => {
+test("ChatSession sends prompts without history, which the binary keeps", async () => {
   const calls = [];
   const posted = [];
-  const session = new ChatSession(async ({ prompt, history, mode }) => {
-    calls.push({ prompt, history, mode });
+  const session = new ChatSession(async (args) => {
+    calls.push(args);
     return "answer";
   });
 
@@ -14,23 +14,11 @@ test("ChatSession sends prompt with previous history and records the answer", as
     posted.push(message);
     return Promise.resolve(true);
   });
-  await session.handle({ type: "prompt", prompt: "second" }, (message) => {
-    posted.push(message);
-    return Promise.resolve(true);
-  });
 
-  assert.deepEqual(calls, [
-    { prompt: "first", history: [], mode: "work" },
-    {
-      prompt: "second",
-      mode: "ask",
-      history: [
-        { role: "user", content: "first" },
-        { role: "assistant", content: "answer" },
-      ],
-    },
-  ]);
-  assert.deepEqual(posted.map((message) => message.type), ["status", "answer", "status", "answer"]);
+  assert.equal(calls[0].prompt, "first");
+  assert.equal(calls[0].mode, "work");
+  assert.equal("history" in calls[0], false);
+  assert.deepEqual(posted.map((message) => message.type), ["status", "answer"]);
 });
 
 test("ChatSession accepts empty prompts when annotations are requested", async () => {
@@ -143,28 +131,31 @@ test("ChatSession /review reports missing review targets", async () => {
   ]);
 });
 
-test("ChatSession replays and clears history", async () => {
+test("ChatSession shows and clears the binary's conversation", async () => {
   const posted = [];
-  const session = new ChatSession(async () => "answer");
+  const cleared = [];
+  let entries = [{ role: "user", content: "question" }, { role: "assistant", content: "answer" }];
+  const conversation = {
+    history: async (root) => (root === "/w" ? entries : []),
+    clear: async (root) => { cleared.push(root); entries = []; },
+    undo: async () => ({ ok: true, message: "" }),
+  };
+  const session = new ChatSession(async () => "answer", undefined, undefined, () => "/w", conversation);
   const post = (message) => {
     posted.push(message);
     return Promise.resolve(true);
   };
 
-  await session.handle({ type: "prompt", prompt: "question" }, post);
   await session.handle({ type: "ready" }, post);
   await session.handle({ type: "clear" }, post);
   await session.handle({ type: "ready" }, post);
 
-  assert.deepEqual(posted.at(2), {
-    type: "history",
-    entries: [
-      { role: "user", content: "question" },
-      { role: "assistant", content: "answer" },
-    ],
-  });
-  assert.deepEqual(posted.at(3), { type: "cleared" });
-  assert.deepEqual(posted.at(4), { type: "history", entries: [] });
+  assert.deepEqual(posted, [
+    { type: "history", entries: [{ role: "user", content: "question" }, { role: "assistant", content: "answer" }] },
+    { type: "cleared" },
+    { type: "history", entries: [] },
+  ]);
+  assert.deepEqual(cleared, ["/w"]);
 });
 
 test("ChatSession reports errors without keeping failed user prompts", async () => {
@@ -233,20 +224,4 @@ test("only image data URLs from the webview reach the model, at most four", () =
   assert.equal(promptImages([png, png, png, png, png]).length, 4);
   assert.equal(promptImages("nope"), undefined);
   assert.equal(promptImages([]), undefined);
-});
-
-test("ChatSession keeps the prompt as the binary worded it in the history", async () => {
-  const histories = [];
-  const session = new ChatSession(async ({ history }) => {
-    histories.push(history);
-    return { prompt: "Review the attached changes.", content: "answer" };
-  }, undefined, async () => []);
-
-  await session.handle({ type: "prompt", prompt: "/review" }, () => Promise.resolve(true));
-  await session.handle({ type: "prompt", prompt: "next" }, () => Promise.resolve(true));
-
-  assert.deepEqual(histories[1], [
-    { role: "user", content: "Review the attached changes." },
-    { role: "assistant", content: "answer" },
-  ]);
 });

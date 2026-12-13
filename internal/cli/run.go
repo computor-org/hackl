@@ -20,6 +20,7 @@ import (
 	"github.com/computor-org/hackl/internal/engine"
 	"github.com/computor-org/hackl/internal/policy"
 	"github.com/computor-org/hackl/internal/prompt"
+	"github.com/computor-org/hackl/internal/sessions"
 	"github.com/computor-org/hackl/internal/tools"
 )
 
@@ -270,10 +271,10 @@ func reviewPrompt(a Args, p string) string {
 }
 
 // pickSession lists the folder's sessions for a bare --resume and returns nil.
-func pickSession(a Args, cwd, model string) (*Session, error) {
+func pickSession(a Args, cwd, model string) (*sessions.Session, error) {
 	switch {
 	case a.Resume == "-":
-		list := ListSessions(cwd)
+		list := sessions.List(cwd)
 		if len(list) == 0 {
 			fmt.Println("No saved sessions for this folder.")
 		}
@@ -282,18 +283,18 @@ func pickSession(a Args, cwd, model string) (*Session, error) {
 		}
 		return nil, nil
 	case a.Resume != "":
-		s := LoadSession(a.Resume)
+		s := sessions.Load(a.Resume)
 		if s == nil {
 			return nil, fmt.Errorf("no saved session %s", a.Resume)
 		}
 		return s, nil
 	case a.Continue:
-		if list := ListSessions(cwd); len(list) > 0 {
+		if list := sessions.List(cwd); len(list) > 0 {
 			return list[0], nil
 		}
 		fmt.Fprintln(os.Stderr, "hackl: no saved session for this folder, starting a new one.")
 	}
-	return NewSession(cwd, a.Mode, model), nil
+	return sessions.New(cwd, a.Mode, model), nil
 }
 
 func turn(ctx context.Context, ap *app.App, r *Renderer, p, mode string, history []chat.Message, staged bool, commit string, annotate bool, maxCalls int) ([]chat.Message, error) {
@@ -309,7 +310,7 @@ func turn(ctx context.Context, ap *app.App, r *Renderer, p, mode string, history
 	return append(ans.Transcript, chat.Message{Role: chat.Assistant, Content: ans.Content}), nil
 }
 
-func oneShot(ctx context.Context, ap *app.App, a Args, color bool, p string, s *Session, save func(), maxCalls int) error {
+func oneShot(ctx context.Context, ap *app.App, a Args, color bool, p string, s *sessions.Session, save func(), maxCalls int) error {
 	if p == "" {
 		fmt.Fprintln(os.Stderr, "hackl: no prompt. Pass a prompt, pipe stdin, or run interactively.")
 		os.Exit(2)
@@ -344,7 +345,7 @@ const replHelp = `commands:
 mention files with @path or @path:start-end.
 `
 
-func repl(ap *app.App, in *lines, a Args, color bool, s *Session, save func(), maxCalls int) error {
+func repl(ap *app.App, in *lines, a Args, color bool, s *sessions.Session, save func(), maxCalls int) error {
 	mode := a.Mode
 	if len(s.History) > 0 {
 		turns := 0
@@ -393,7 +394,7 @@ func repl(ap *app.App, in *lines, a Args, color bool, s *Session, save func(), m
 }
 
 // slash runs a REPL command and reports whether to quit.
-func slash(line string, ap *app.App, mode *string, s *Session) bool {
+func slash(line string, ap *app.App, mode *string, s *sessions.Session) bool {
 	fields := strings.Fields(line[1:])
 	cmd, arg := "", ""
 	if len(fields) > 0 {
