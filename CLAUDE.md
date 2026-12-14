@@ -90,6 +90,9 @@ Allowed use:
 
 ## Engineering Rules
 
+The [engineering principles](https://github.com/computor-org/.github/blob/main/PRINCIPLES.md)
+apply. Hackl is their reference implementation.
+
 - Keep modules below 500 lines; hard limit 1000.
 - Keep functions below 50 lines; hard limit 100.
 - Validate external configuration at boundaries.
