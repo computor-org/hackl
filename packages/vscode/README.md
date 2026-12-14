@@ -30,6 +30,12 @@ session is active.
 Choose **Hackl: Local Server: Select Model for Next Start** to override the
 recommendation. Model changes apply on the next start.
 
+The extension needs no separate install. For `hackl` in the terminal, run
+`curl -fsSL https://raw.githubusercontent.com/computor-org/hackl/main/scripts/install.sh | sh`
+on Linux and macOS, or
+`irm https://raw.githubusercontent.com/computor-org/hackl/main/scripts/install.ps1 | iex`
+in PowerShell. That copy updates itself daily.
+
 ## Server lifetime
 
 Hackl does not install a system service, login task, or tray application.
