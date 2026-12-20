@@ -432,6 +432,29 @@ func TestSplashRunsOnRecentAppleSiliconWithTheRightBuild(t *testing.T) {
 	}
 }
 
+func TestMuseGlimmerRunsInUpstreamSplashOnlyAndIsNeverRecommended(t *testing.T) {
+	g, ok := FindModel("muse-glimmer-1.5-30b-int4")
+	if !ok {
+		t.Fatal("Muse Glimmer missing from the catalog")
+	}
+	if !SplashServes(g, "upstream") || SplashServes(g, "m1") {
+		t.Error("only upstream Splash serves Muse Glimmer")
+	}
+	if q4, _ := FindModel("qwen4-35b-a3b-iq4"); !SplashServes(q4, "m1") {
+		t.Error("the M1 port serves Qwen4")
+	}
+	args := strings.Join(SamplerArgs(&g, Knobs{}), " ")
+	if !strings.Contains(args, "--temp 1.0 --top-p 0.95 --top-k 64") || strings.Contains(args, "draft-mtp") {
+		t.Error(args)
+	}
+	for _, ram := range []float64{24, 32, 64} {
+		r := Recommend(Probe{OS: "darwin", Arch: "arm64", TotalRAMGB: ram, Accelerator: "metal"}, false, "agentic")
+		if !r.Primary.FIM {
+			t.Errorf("%g GB: recommended %s without FIM tokens", ram, r.Primary.Alias)
+		}
+	}
+}
+
 func TestStartupOutputReachesTheLog(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "engine.log")
 	os.WriteFile(file, []byte("old line\n"), 0o600)

@@ -14,20 +14,22 @@ import (
 	"github.com/computor-org/hackl/internal/config"
 )
 
-// Splash (github.com/incoai/splash) serves Qwen4, Qwen3.8-27B and
-// Qwen3.6-35B-A3B on Apple Silicon with DFlash2 speculative decoding, 2.5 to
+// Splash (github.com/incoai/splash) serves Qwen4, Qwen3.8-27B,
+// Qwen3.6-35B-A3B and, from 1.9.0, Muse Glimmer 1.5 on Apple Silicon with DFlash2 speculative decoding, 2.5 to
 // 5 times as fast as llama.cpp on the same GGUF. Upstream needs an M3 or
 // newer; the community port paperniuk/splash runs the same engine on M1 and
 // M2. Both need macOS 26.4.
-const SplashVersion = "1.8.0"
+// The M1/M2 port follows upstream releases with a lag, so each flavor pins
+// its own version.
+var SplashVersions = map[string]string{"upstream": "1.9.0", "m1": "1.8.0"}
 
-// SplashAssets are keyed by flavor. Bump them together with SplashVersion
+// SplashAssets are keyed by flavor. Bump them together with SplashVersions
 // from `gh api repos/incoai/splash/releases/tags/<v>` and
 // `gh api repos/paperniuk/splash/releases/tags/<v>-m1`.
 var SplashAssets = map[string]Asset{
-	"upstream": {Name: "splash-1.8.0-arm64-macos26.tar.gz",
-		URL:    "https://github.com/incoai/splash/releases/download/1.8.0/splash-1.8.0-arm64-macos26.tar.gz",
-		SHA256: "b7c16546f663a8ba40270951248db0ee7c72ec482f644fa574cac30e80a9255a"},
+	"upstream": {Name: "splash-1.9.0-arm64-macos26.tar.gz",
+		URL:    "https://github.com/incoai/splash/releases/download/1.9.0/splash-1.9.0-arm64-macos26.tar.gz",
+		SHA256: "96a41123b4618e9023dbea8360a407200884be4b99f16c18652344a395a8bfe3"},
 	"m1": {Name: "splash-1.8.0-m1-arm64-macos26.tar.gz",
 		URL:    "https://github.com/paperniuk/splash/releases/download/1.8.0-m1/splash-1.8.0-m1-arm64-macos26.tar.gz",
 		SHA256: "b9769f297f63d2bdad450464a9e56fdca4838e1800523083c9d513820bd8d377"},
@@ -62,7 +64,7 @@ func SplashFlavor(p Probe) string {
 
 // SplashDir holds one unpacked release per version and flavor.
 func SplashDir(flavor string) string {
-	return filepath.Join(config.ManagedBinRoot(), "splash-"+SplashVersion+"-"+flavor)
+	return filepath.Join(config.ManagedBinRoot(), "splash-"+SplashVersions[flavor]+"-"+flavor)
 }
 
 func splashLauncher(dir string) (python, launcher string) {
@@ -103,7 +105,7 @@ func InstallSplash(ctx context.Context, flavor string, log func(string)) (string
 	}
 	exec.Command("xattr", "-cr", dest).Run()
 	if log != nil {
-		log(fmt.Sprintf("installed Splash %s (%s) at %s", SplashVersion, flavor, dest))
+		log(fmt.Sprintf("installed Splash %s (%s) at %s", SplashVersions[flavor], flavor, dest))
 	}
 	return dest, nil
 }
@@ -131,9 +133,15 @@ func (m *Manager) useSplash(model Model) bool {
 	case "splash":
 		return true
 	case "":
-		return model.SplashDraft != "" && SplashSupported(m.Probe()) && runtime.GOOS == "darwin"
+		p := m.Probe()
+		return SplashServes(model, SplashFlavor(p)) && SplashSupported(p) && runtime.GOOS == "darwin"
 	}
 	return false
+}
+
+// SplashServes: the M1/M2 port's pinned release predates Muse Glimmer.
+func SplashServes(model Model, flavor string) bool {
+	return model.SplashDraft != "" && (flavor != "m1" || !model.SplashUpstreamOnly)
 }
 
 func (m *Manager) startSplash(ctx context.Context, model Model, k Knobs, a StartArgs, log func(string)) (State, error) {
@@ -141,10 +149,10 @@ func (m *Manager) startSplash(ctx context.Context, model Model, k Knobs, a Start
 	if !SplashSupported(p) {
 		return State{}, errors.New("Splash needs a Mac with Apple Silicon and macOS 26.4 or later; set runtime llama.cpp")
 	}
-	if model.SplashDraft == "" {
-		return State{}, fmt.Errorf("Splash does not serve %s; pick a Qwen4, Qwen3.8-27B or Qwen3.6-35B-A3B model, or set runtime llama.cpp", model.Alias)
-	}
 	flavor := SplashFlavor(p)
+	if !SplashServes(model, flavor) {
+		return State{}, fmt.Errorf("Splash %s (%s build) does not serve %s; pick a Qwen4, Qwen3.8-27B or Qwen3.6-35B-A3B model, or set runtime llama.cpp", SplashVersions[flavor], flavor, model.Alias)
+	}
 	if !SplashInstalled(flavor) && !a.AllowDownload {
 		return State{}, errors.New("Splash is not installed and downloading was not allowed")
 	}
@@ -186,7 +194,7 @@ func SplashDraftPresent(m Model) bool {
 	return exists(filepath.Join(d, "config.json")) && exists(filepath.Join(d, "model.safetensors"))
 }
 
-// PullSplashDraft downloads the draft (about 0.8 GB): Splash looks for it
+// PullSplashDraft downloads the draft (0.8 GB, Muse Glimmer's 5.5 GB): Splash looks for it
 // only in the Hugging Face cache when it serves local files.
 func PullSplashDraft(ctx context.Context, m Model, log func(string)) error {
 	if log != nil {
@@ -201,7 +209,8 @@ func (m *Manager) RuntimeFor(model Model) string {
 	case m.Config().Runtime == "omlx":
 		return "oMLX"
 	case m.useSplash(model):
-		return fmt.Sprintf("Splash %s (%s build)", SplashVersion, SplashFlavor(m.Probe()))
+		flavor := SplashFlavor(m.Probe())
+		return fmt.Sprintf("Splash %s (%s build)", SplashVersions[flavor], flavor)
 	}
 	return "llama.cpp " + LlamacppTag
 }
