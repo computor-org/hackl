@@ -325,9 +325,13 @@ On a Mac with Apple Silicon and macOS 26.4 or later, Hackl runs Qwen4, Qwen3.8
 decodes the same GGUF 2.5 to 5 times as fast as llama.cpp with DFlash2
 speculative decoding. Hackl downloads the pinned, sha256-verified release
 itself: upstream Splash on an M3 or newer, the community port
-[paperniuk/splash](https://github.com/paperniuk/splash) on an M1 or M2. The
-first start also fetches the model's draft (0.8 GB). Other models run in
-llama.cpp, and `--runtime llama.cpp` opts out of Splash.
+[paperniuk/splash](https://github.com/paperniuk/splash) on an M1 or M2.
+Upstream Splash also runs Muse Glimmer 1.5 30B, which the port does not yet.
+The first start also fetches the model's draft (0.8 GB, Muse Glimmer's 5.5 GB).
+Other models run in llama.cpp, and `--runtime llama.cpp` opts out of Splash.
+
+Muse Glimmer 1.5 has no FIM tokens, so it is never the recommendation and
+inline completion needs a second model.
 
 On Apple Silicon, `--runtime omlx` (or `"runtime": "omlx"` in the `engine` block
 of `~/.config/hackl/config.json`) runs the MLX build of the model in

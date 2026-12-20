@@ -24,26 +24,26 @@ type Asset struct {
 // LlamacppTag is the pinned llama.cpp release. Bump it deliberately: fetch
 // `gh api repos/ggml-org/llama.cpp/releases/tags/<tag>` and update every
 // asset's URL and digest.
-const LlamacppTag = "b13171"
+const LlamacppTag = "b13523"
 
 func asset(name, sum string, extra ...Asset) Asset {
 	return Asset{Name: name, URL: "https://github.com/ggml-org/llama.cpp/releases/download/" + LlamacppTag + "/" + name, SHA256: sum, Extra: extra}
 }
 
-// LlamacppAssets are keyed by flavor.
+// LlamacppAssets are keyed by flavor. llama.cpp no longer builds for Intel
+// Macs, which bring their own llama-server.
 var LlamacppAssets = map[string]Asset{
-	"macos-arm64":       asset("llama-b13171-bin-macos-arm64.tar.gz", "2aabc6be47f7287c30c734c6af2118a765b8e1db17bde84af3a34c134561d84b"),
-	"macos-x64":         asset("llama-b13171-bin-macos-x64.tar.gz", "bae9cd399cb4d676a85c736edbc7c0ef4e186a5be615efd0b8d17bdaaff04b86"),
-	"ubuntu-vulkan-x64": asset("llama-b13171-bin-ubuntu-vulkan-x64.tar.gz", "40233e459624654c2d05cc4e43df51c3072be4ac255e3d83e69380fe1a2708b0"),
-	"ubuntu-cuda-13.5-x64": asset("llama-b13171-bin-ubuntu-cuda-13.5-x64.tar.gz", "1ebb1a1c3a1bd818a7f8e626ce1722c29cfec232636425f0b5ae750e0d493116",
-		asset("cudart-llama-b13171-bin-ubuntu-cuda-13.5-x64.tar.gz", "857bdea2a7756053af923f8773f994c2c249dd338c67a7708a3ba7c28e5b033f")),
-	"ubuntu-cuda-12.8-x64": asset("llama-b13171-bin-ubuntu-cuda-12.8-x64.tar.gz", "cf3216ad10c759152cefae78fd99ed06c3463a0fbe0ca90d03acf237cf666742",
-		asset("cudart-llama-b13171-bin-ubuntu-cuda-12.8-x64.tar.gz", "ae71fc04fd352174d58f64280ffec8fef0b082e78abab54cf32b711581878699")),
-	"win-cuda-13.5-x64": asset("llama-b13171-bin-win-cuda-13.5-x64.zip", "a3dda258640781774c571ad944708a854f8058970c5a64494c8e9af7d13b106a",
+	"macos-arm64":       asset("llama-b13523-bin-macos-arm64.tar.gz", "66414682d9c2cc6815ece5b824d95eb7733ba0ef131e06caa1e7be7fa318efcb"),
+	"ubuntu-vulkan-x64": asset("llama-b13523-bin-ubuntu-vulkan-x64.tar.gz", "5d17fe1c8e495baec612761ebc45ae7448c1d60295561f03d343823aa18f5ff2"),
+	"ubuntu-cuda-13.5-x64": asset("llama-b13523-bin-ubuntu-cuda-13.5-x64.tar.gz", "8cbf3a17527d77cac63a7cc9f9f5f0b5d8909cb7e193a4f64395d015cbf8b0f9",
+		asset("cudart-llama-b13523-bin-ubuntu-cuda-13.5-x64.tar.gz", "2253eba807bf31756c8495e11d59aa60c0b031621912b590dcf72685699ff587")),
+	"ubuntu-cuda-12.8-x64": asset("llama-b13523-bin-ubuntu-cuda-12.8-x64.tar.gz", "98a2bfd4c596848d59043d00c4c3777364280d1cb53dc1531d4d943890f0cb75",
+		asset("cudart-llama-b13523-bin-ubuntu-cuda-12.8-x64.tar.gz", "f03a7bd6f6be5cb3f145f982e4aec0dafe9ac80d17e7082623766199c564a18d")),
+	"win-cuda-13.5-x64": asset("llama-b13523-bin-win-cuda-13.5-x64.zip", "b05769cd70530d0181522bca93443e9b4350940518566c101f8297ef23830ab1",
 		asset("cudart-llama-bin-win-cuda-13.5-x64.zip", "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba")),
-	"win-cuda-12.4-x64": asset("llama-b13171-bin-win-cuda-12.4-x64.zip", "eeb76673d161f9711eccc069628d922ed2e21447f9204908a8b51c48bf07207b",
+	"win-cuda-12.4-x64": asset("llama-b13523-bin-win-cuda-12.4-x64.zip", "a61637ba20b76c02e886e2a3de5c53751730c07c4f94139c01a2b0243c768e56",
 		asset("cudart-llama-bin-win-cuda-12.4-x64.zip", "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6")),
-	"win-vulkan-x64": asset("llama-b13171-bin-win-vulkan-x64.zip", "71436f810fce3195ce5f90603184cc14da31f5401c60d1624ef8c723ff74a0cd"),
+	"win-vulkan-x64": asset("llama-b13523-bin-win-vulkan-x64.zip", "6f2583e64c182300175528b444c16830eb3badf535404263049080f6cf25440a"),
 }
 
 func serverExe() string {

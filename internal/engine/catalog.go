@@ -32,11 +32,13 @@ type Model struct {
 	Engram bool `json:"engram,omitempty"`
 	// SplashDraft is the DFlash2 draft repository with which Splash serves
 	// the model's family on Apple Silicon; empty when Splash does not.
-	SplashDraft string  `json:"splashDraft,omitempty"`
-	DownloadGB  float64 `json:"downloadGB,omitempty"`
-	MLX         string  `json:"mlx,omitempty"`
-	License     string  `json:"license"`
-	Note        string  `json:"note,omitempty"`
+	SplashDraft string `json:"splashDraft,omitempty"`
+	// SplashUpstreamOnly: only the upstream Splash release serves the family.
+	SplashUpstreamOnly bool    `json:"splashUpstreamOnly,omitempty"`
+	DownloadGB         float64 `json:"downloadGB,omitempty"`
+	MLX                string  `json:"mlx,omitempty"`
+	License            string  `json:"license"`
+	Note               string  `json:"note,omitempty"`
 }
 
 // Catalog is ordered small to large; Recommend picks the largest that fits.
@@ -51,6 +53,7 @@ var Catalog = []Model{
 	{Alias: "qwen4-35b-a3b-iq4", Repo: "unsloth/Qwen4-35B-A3B-GGUF", Include: "*UD-IQ4_XS*.gguf", Quant: "UD-IQ4_XS", ApproxSizeGB: 20.5, DownloadGB: 32, MinRAMGB: 18, RecommendedRAMGB: 21, Family: "qwen", Kind: "moe", FIM: true, MMProj: "mmproj-F16.gguf", MTP: true, Engram: true, SplashDraft: "incoai/Qwen4-35B-A3B-DFlash2", License: "Apache-2.0", Note: "MoE, 3B active. The 11.5 GB n-gram table stays on SSD, so 20.5 GB are resident. Fits a 24 GB Mac."},
 	{Alias: "qwen3-coder-30b-a3b-q4", Repo: "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF", MLX: "mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit", Include: "*UD-Q4_K_XL*.gguf", Quant: "UD-Q4_K_XL", ApproxSizeGB: 17.7, MinRAMGB: 20, RecommendedRAMGB: 22, Family: "qwen-coder", Kind: "moe", FIM: true, License: "Apache-2.0", Note: "MoE, 3.3B active, no reasoning phase. Best FIM pass rate in Hackl's HumanEval single-line test (92.2 %)."},
 	{Alias: "qwen3.8-27b-q4", Repo: "bartowski/Qwen3.8-27B-GGUF", MLX: "mlx-community/Qwen3.8-27B-4bit", Include: "*Q4_K_M*.gguf", Quant: "Q4_K_M", ApproxSizeGB: 17.1, MinRAMGB: 20, RecommendedRAMGB: 22, Family: "qwen", Kind: "chat", FIM: true, MMProj: "mmproj-*f16.gguf", SplashDraft: "incoai/Qwen3.8-27B-DFlash2", License: "Apache-2.0", Note: "Dense 27B Q4: the largest catalog model for a 32 GB Mac, with chat, vision and FIM support."},
+	{Alias: "muse-glimmer-1.5-30b-int4", Repo: "meta-models/Muse-Glimmer-1.5-30B-GGUF", Include: "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf", Quant: "INT4-Q4_K", ApproxSizeGB: 15.7, MinRAMGB: 19, RecommendedRAMGB: 22, Family: "muse-glimmer", Kind: "chat", MMProj: "mmproj-Muse-Glimmer-1.5-30B-INT4.gguf", SplashDraft: "meta-models/Muse-Glimmer-1.5-30B-assistant", SplashUpstreamOnly: true, License: "Apache-2.0", Note: "Meta's dense 30B, trained for INT4, with images and video. No FIM tokens, so autocomplete needs a second model."},
 	{Alias: "qwen3.6-35b-a3b-q4", Repo: "unsloth/Qwen3.6-35B-A3B-GGUF", MLX: "mlx-community/Qwen3.6-35B-A3B-4bit", Include: "*UD-Q4_K_XL*.gguf", Quant: "UD-Q4_K_XL", ApproxSizeGB: 23, MinRAMGB: 22, RecommendedRAMGB: 26, Family: "qwen", Kind: "moe", FIM: true, MMProj: "mmproj-BF16.gguf", SplashDraft: "incoai/Qwen3.6-35B-A3B-DFlash2", License: "Apache-2.0", Note: "MoE, 3B active, without an n-gram table. For llama.cpp builds that predate Qwen4."},
 	{Alias: "qwen4-35b-a3b-q4", Repo: "unsloth/Qwen4-35B-A3B-GGUF", MLX: "mlx-community/Qwen4-35B-A3B-oQ4e-mtp", Include: "*UD-Q4_K_XL*.gguf", Quant: "UD-Q4_K_XL", ApproxSizeGB: 24.7, DownloadGB: 36.2, MinRAMGB: 24, RecommendedRAMGB: 30, Family: "qwen", Kind: "moe", FIM: true, MMProj: "mmproj-F16.gguf", MTP: true, Engram: true, SplashDraft: "incoai/Qwen4-35B-A3B-DFlash2", License: "Apache-2.0", Note: "MoE, 3B active, n-gram table on SSD. Beats Qwen3.8 27B on Qwen's agentic benchmarks and decodes about 3x faster."},
 }
@@ -448,6 +451,9 @@ func SamplerArgs(m *Model, k Knobs) []string {
 		return []string{"--temp", "1.0", "--top-p", "1.0", "--top-k", "40", "--min-p", "0", "--presence-penalty", "0.0", "--repeat-penalty", "1.0", "--reasoning-format", "none", "--no-context-shift"}
 	case "gemma":
 		return []string{"--temp", "1.0", "--top-p", "0.95", "--top-k", "40", "--min-p", "0", "--presence-penalty", "0.0", "--repeat-penalty", "1.0", "--no-context-shift"}
+	case "muse-glimmer":
+		// The model card's preset; its chat template handles reasoning.
+		return []string{"--temp", "1.0", "--top-p", "0.95", "--top-k", "64", "--min-p", "0", "--presence-penalty", "0.0", "--repeat-penalty", "1.0", "--no-context-shift"}
 	case "qwen-coder":
 		// Coder models answer without a reasoning phase.
 		return []string{"--temp", "0.7", "--top-p", "0.8", "--top-k", "20", "--min-p", "0", "--presence-penalty", "0.0", "--repeat-penalty", "1.05", "--no-context-shift"}
